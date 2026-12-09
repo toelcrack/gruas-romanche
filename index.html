@@ -330,7 +330,6 @@
   }
 
   @media (max-width: 560px) {
-    .field.span-2 { grid-column: span 1; }
     .actions-row .btn { flex: 1; }
   }
 
@@ -1996,7 +1995,7 @@
           '<label class="checkline"><input type="checkbox" id="sim-nocturno" ' + (s.nocturno ? "checked" : "") + '> Nocturno / fin de semana (+' + state.settings.recargoNocturnoPct + '%)</label>' +
         "</div>" +
         resultHtml +
-        '<div class="actions-row"><button type="button" class="btn secondary" id="btn-usar-en-registro">Usar este precio en "Tomar viaje"</button></div>' +
+        '<div class="actions-row"><button type="button" class="btn secondary" id="btn-usar-en-registro">Pasar esta cotización a "Tomar viaje"</button></div>' +
       "</div>" +
       '<div class="card">' +
         "<h2>Cotización para el cliente</h2>" +
@@ -2392,7 +2391,12 @@
           form.elements["precio"].value = Math.round(r.precioSugerido);
           form.elements["noRueda"].checked = ui.simInput.noRueda;
           form.elements["nocturno"].checked = ui.simInput.nocturno;
-          if (r.kmAcercamiento > 0) form.elements["notas"].value = "Incluye " + fmtNum(r.kmAcercamiento) + " km de acercamiento sin el vehículo.";
+          if (form.elements["cliente"] && ui.simInput.cliente) form.elements["cliente"].value = ui.simInput.cliente;
+          if (form.elements["ruta"] && ui.simInput.ruta) form.elements["ruta"].value = ui.simInput.ruta;
+          var notas = [];
+          if (r.kmAcercamiento > 0) notas.push("Incluye " + fmtNum(r.kmAcercamiento) + " km de acercamiento sin el vehículo.");
+          if (notas.length) form.elements["notas"].value = notas.join(" ");
+          showToast("Cotización pasada a \"Tomar viaje\". Revisa los datos, agrega las 3 fotos y guarda.");
         }
         return;
       }
