@@ -1985,19 +1985,20 @@
   function renderCalculadora() {
     var s = ui.simInput;
     var r = calcSugerencia(s, state.settings);
+    var esAdminSim = ui.sesion && ui.sesion.rol === "admin";
     var resultHtml;
     if (r.error) {
       resultHtml = '<div class="banner">' + r.error + "</div>";
     } else {
       resultHtml = '<div class="sim-result">' +
         (r.kmAcercamiento > 0 ? '<div class="row"><span>Km con el vehículo + km de acercamiento</span><span>' + fmtNum(s.km) + " + " + fmtNum(r.kmAcercamiento) + " = " + fmtNum(r.kmTotal) + " km</span></div>" : "") +
-        '<div class="row"><span>Costo variable (combustible + desgaste' + (r.kmAcercamiento > 0 ? ", incluye el acercamiento" : "") + ')</span><span>' + fmt(r.costoVariableTotal) + "</span></div>" +
-        '<div class="row"><span>Costo fijo asignado a este servicio</span><span>' + fmt(r.costoFijoAsignado) + "</span></div>" +
-        '<div class="row"><span>Precio mínimo (cubre costos + comisión + margen objetivo)</span><span>' + fmt(r.precioMinimo) + "</span></div>" +
+        (esAdminSim ? '<div class="row"><span>Costo variable (combustible + desgaste' + (r.kmAcercamiento > 0 ? ", incluye el acercamiento" : "") + ')</span><span>' + fmt(r.costoVariableTotal) + "</span></div>" : "") +
+        (esAdminSim ? '<div class="row"><span>Costo fijo asignado a este servicio</span><span>' + fmt(r.costoFijoAsignado) + "</span></div>" : "") +
+        (esAdminSim ? '<div class="row"><span>Precio mínimo (cubre costos + comisión + margen objetivo)</span><span>' + fmt(r.precioMinimo) + "</span></div>" : "") +
         '<div class="row"><span>Referencia de mercado para este servicio</span><span>' + fmt(r.precioMercado) + "</span></div>" +
         '<div class="row total"><span>Precio sugerido</span><span>' + fmt(r.precioSugerido) + "</span></div>" +
-        '<div class="row"><span>→ Comisión del chofer (' + state.settings.comisionPct + '%)</span><span>' + fmt(r.comisionChofer) + "</span></div>" +
-        '<div class="row"><span>→ Utilidad para Romanche a ese precio</span><span>' + fmt(r.utilidad) + "</span></div>" +
+        (esAdminSim ? '<div class="row"><span>→ Comisión del chofer (' + state.settings.comisionPct + '%)</span><span>' + fmt(r.comisionChofer) + "</span></div>" : "") +
+        (esAdminSim ? '<div class="row"><span>→ Utilidad para Romanche a ese precio</span><span>' + fmt(r.utilidad) + "</span></div>" : "") +
       "</div>";
     }
 
