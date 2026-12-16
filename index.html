@@ -294,6 +294,8 @@
   .badge { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 10.5px; font-family: var(--font-display); text-transform: uppercase; letter-spacing: .03em; }
   .badge.urbano { background: var(--accent-soft); color: var(--accent); }
   .badge.interurbano { background: var(--warn-soft); color: var(--warn); }
+  .badge.pagado { background: var(--good-soft); color: var(--good); }
+  .badge.pendiente { background: var(--bad-soft); color: var(--bad); }
 
   .del-btn { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 12px; text-decoration: underline; font-family: var(--font-body); }
   .del-confirm { display: flex; gap: 6px; align-items: center; }
@@ -736,7 +738,8 @@
     camara: '<svg viewBox="0 0 24 24"><path d="M4 8h3l1.5-2h7L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1Z" stroke-linejoin="round"/><circle cx="12" cy="13.5" r="3.3"/></svg>',
     informe: '<svg viewBox="0 0 24 24"><path d="M7 2.5h7l4 4V21a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V3.5a1 1 0 0 1 1-1Z" stroke-linejoin="round"/><path d="M14 2.5V7h4" stroke-linejoin="round"/><path d="M8.5 12h7M8.5 15h7M8.5 18h4.5" stroke-linecap="round"/></svg>',
     cerrar: '<svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19" stroke-linecap="round"/></svg>',
-    salir: '<svg viewBox="0 0 24 24"><path d="M9 21H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h4" stroke-linecap="round" stroke-linejoin="round"/><path d="M16 17l5-5-5-5M21 12H9" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+    salir: '<svg viewBox="0 0 24 24"><path d="M9 21H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h4" stroke-linecap="round" stroke-linejoin="round"/><path d="M16 17l5-5-5-5M21 12H9" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    pagos: '<svg viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="2.6"/><path d="M5.5 9v.01M18.5 15v.01" stroke-linecap="round"/></svg>'
   };
 
   /* ---------- fotos del servicio ----------
@@ -1640,7 +1643,7 @@
   }
 
   function tabsPermitidas() {
-    return (ui.sesion && ui.sesion.rol === "admin") ? ["resumen", "cotizador", "viaje", "config"] : ["cotizador", "viaje", "mis-despachos"];
+    return (ui.sesion && ui.sesion.rol === "admin") ? ["resumen", "cotizador", "viaje", "viajes", "config"] : ["cotizador", "viaje", "mis-despachos", "viajes"];
   }
 
   function renderLogin() {
@@ -1682,12 +1685,14 @@
       ? [
           { id: "resumen", label: "Resumen", icon: "resumen" },
           { id: "cotizador", label: "Cotizador", icon: "calculadora" },
-          { id: "viaje", label: "Tomar viaje", icon: "camara" }
+          { id: "viaje", label: "Tomar viaje", icon: "camara" },
+          { id: "viajes", label: "Viajes", icon: "pagos" }
         ]
       : [
           { id: "cotizador", label: "Cotizador", icon: "calculadora" },
           { id: "viaje", label: "Tomar viaje", icon: "camara" },
-          { id: "mis-despachos", label: "Mis despachos", icon: "historial" }
+          { id: "mis-despachos", label: "Mis despachos", icon: "historial" },
+          { id: "viajes", label: "Viajes", icon: "pagos" }
         ];
     return '<div class="tabbar" role="tablist">' + tabs.map(function (t) {
       return '<button class="tab-btn" role="tab" data-tab="' + t.id + '" aria-selected="' + (ui.activeTab === t.id) + '">' + ICONS[t.icon] + "<span>" + t.label + "</span></button>";
@@ -1901,6 +1906,48 @@
         "<h2>Mis despachos</h2>" +
         '<p class="hint">Solo tus propios despachos, ' + escapeHtml(nombre) + '. Puedes volver a generar el informe de cualquiera de ellos.</p>' +
         renderServiciosTable(rows, "Todavía no tienes despachos registrados.", { ocultarFinanzas: true, accionesLimitadas: true }) +
+      "</div>"
+    );
+  }
+
+  function renderViajes() {
+    var esAdmin = ui.sesion && ui.sesion.rol === "admin";
+    var nombre = ui.sesion ? ui.sesion.chofer : "";
+    var rows = (esAdmin ? state.servicios : state.servicios.filter(function (s) { return s.chofer === nombre; }))
+      .slice().sort(function (a, b) { return (b.fecha + b.creado).localeCompare(a.fecha + a.creado); });
+    var pendientes = rows.filter(function (s) { return !s.pagado; });
+    var totalPendiente = pendientes.reduce(function (sum, s) { return sum + (s.precio || 0); }, 0);
+    return (
+      '<div class="card">' +
+        "<h2>Viajes</h2>" +
+        '<p class="hint">' + (esAdmin
+          ? "Todos los despachos de la empresa, con su estado de pago. Solo el administrador puede marcar un viaje como pagado."
+          : "Tus propios despachos, con su estado de pago. Solo el administrador puede confirmar un pago.") + "</p>" +
+        (rows.length
+          ? '<div class="kpi-grid" style="margin-bottom:14px;">' +
+              '<div class="kpi-card"><div class="kpi-label">Viajes pendientes de pago</div><div class="kpi-value ' + (pendientes.length > 0 ? "bad" : "good") + '">' + pendientes.length + "</div></div>" +
+              '<div class="kpi-card"><div class="kpi-label">Monto pendiente de cobro</div><div class="kpi-value ' + (totalPendiente > 0 ? "bad" : "good") + '">' + fmt(totalPendiente) + "</div></div>" +
+            "</div>"
+          : "") +
+        (rows.length === 0
+          ? '<div class="empty-state">Todavía no hay despachos registrados.</div>'
+          : '<div class="table-wrap"><table class="log"><thead><tr>' +
+              "<th>N°</th><th>Fecha</th><th>Patente</th><th>Cliente</th>" + (esAdmin ? "<th>Chofer</th>" : "") + "<th>Precio</th><th>Estado</th>" + (esAdmin ? "<th></th>" : "") +
+            "</tr></thead><tbody>" +
+            rows.map(function (s) {
+              var pagado = !!s.pagado;
+              return "<tr>" +
+                '<td data-label="N°">' + (s.folio ? "#" + fmtNum(s.folio) : "—") + "</td>" +
+                '<td data-label="Fecha">' + s.fecha + "</td>" +
+                '<td data-label="Patente">' + escapeHtml(s.patente || "—") + "</td>" +
+                '<td class="text" data-label="Cliente">' + escapeHtml(s.cliente || "—") + "</td>" +
+                (esAdmin ? '<td class="text" data-label="Chofer">' + escapeHtml(s.chofer || "—") + "</td>" : "") +
+                '<td data-label="Precio">' + fmt(s.precio) + "</td>" +
+                '<td data-label="Estado"><span class="badge ' + (pagado ? "pagado" : "pendiente") + '">' + (pagado ? "Pagado" : "Pendiente") + "</span></td>" +
+                (esAdmin ? '<td data-label=""><button type="button" class="del-btn" data-action="toggle-pagado" data-id="' + s.id + '">' + (pagado ? "marcar pendiente" : "marcar pagado") + "</button></td>" : "") +
+              "</tr>";
+            }).join("") +
+            "</tbody></table></div>") +
       "</div>"
     );
   }
@@ -2229,6 +2276,7 @@
         '<div class="tab-panel' + (ui.activeTab === "cotizador" ? " active" : "") + '" data-panel="cotizador">' + (ui.activeTab === "cotizador" ? renderCalculadora() : "") + "</div>" +
         '<div class="tab-panel' + (ui.activeTab === "viaje" ? " active" : "") + '" data-panel="viaje">' + (ui.activeTab === "viaje" ? renderViaje() : "") + "</div>" +
         '<div class="tab-panel' + (ui.activeTab === "mis-despachos" ? " active" : "") + '" data-panel="mis-despachos">' + (ui.activeTab === "mis-despachos" ? renderMisDespachos() : "") + "</div>" +
+        '<div class="tab-panel' + (ui.activeTab === "viajes" ? " active" : "") + '" data-panel="viajes">' + (ui.activeTab === "viajes" ? renderViajes() : "") + "</div>" +
         '<div class="tab-panel' + (ui.activeTab === "config" ? " active" : "") + '" data-panel="config">' + (ui.activeTab === "config" ? renderConfig() : "") + "</div>" +
         '<footer class="appfoot">Grúas Romanche · uso interno de la sociedad</footer>' +
       "</div>" +
@@ -2319,6 +2367,16 @@
           ui.pendingDelete = null;
           render();
           guardarRemoto(function () { return window.__gruasDB.eliminarGasto(gid); }, "Boleta eliminada");
+        }
+        if (act === "toggle-pagado") {
+          if (!(ui.sesion && ui.sesion.rol === "admin")) return;
+          var idPago = action.getAttribute("data-id");
+          var sPago = state.servicios.find(function (x) { return x.id === idPago; });
+          if (sPago) {
+            sPago.pagado = !sPago.pagado;
+            render();
+            guardarRemoto(function () { return window.__gruasDB.guardarServicio(sPago); }, sPago.pagado ? "Viaje marcado como pagado" : "Viaje marcado como pendiente");
+          }
         }
         if (act === "cerrar-lightbox") { ui.lightbox = null; render(); }
         if (act === "cerrar-informe") { ui.informeImg = null; render(); }
@@ -2552,6 +2610,7 @@
           km: d.km,
           precio: d.precio,
           pago: d.pago,
+          pagado: false,
           notas: d.notas,
           noRueda: !!d.noRueda,
           nocturno: !!d.nocturno,
