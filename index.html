@@ -575,7 +575,8 @@
     { n: "Lo Espejo", lat: -33.5171, lon: -70.6901 },
     { n: "Colina", lat: -33.2102, lon: -70.6692 },
     { n: "Padre Hurtado", lat: -33.5719, lon: -70.8068 },
-    { n: "Curacaví", lat: -33.3976, lon: -71.1271 }
+    { n: "Curacaví", lat: -33.3976, lon: -71.1271 },
+    { n: "Isla de Maipo", lat: -33.75, lon: -70.9 }
   ];
 
   function comunaByName(n) {
@@ -799,7 +800,7 @@
     activeTab: "resumen",
     mesFiltro: null,
     pendingDelete: null,
-    simInput: { tipo: "urbano", km: 15, kmAcercamiento: 0, noRueda: false, nocturno: false, cliente: "", ruta: "" },
+    simInput: { tipo: "urbano", km: 15, kmAcercamiento: 0, noRueda: false, nocturno: false, cliente: "", ruta: "", precioManual: null },
     mapa: { origen: null, destino: null, desde: null },
     historialQuery: "",
     cotizacionImg: null,
@@ -981,6 +982,15 @@
     return yy;
   }
 
+  /* si Tomás o el chofer editaron a mano el precio sugerido en el simulador (porque lo encontraron
+     caro o barato), se usa ese valor en vez del calculado — en la cotización, al pasarla a "Tomar
+     viaje", y en cualquier otro lugar que necesite "el precio final de esta simulación". */
+  function precioFinalDeSimulacion(s, r) {
+    var manual = s.precioManual;
+    if (manual !== null && manual !== undefined && manual !== "" && !isNaN(manual)) return Number(manual);
+    return r.precioSugerido;
+  }
+
   function buildCotizacionPayload() {
     var s = ui.simInput;
     var r = calcSugerencia(s, state.settings);
@@ -995,7 +1005,7 @@
       kmAcercamiento: s.kmAcercamiento || 0,
       noRueda: !!s.noRueda,
       nocturno: !!s.nocturno,
-      precio: r.precioSugerido,
+      precio: precioFinalDeSimulacion(s, r),
       validezHoras: state.settings.cotizacionValidezHoras || 24,
       fechaTexto: fechaLarga(new Date())
     };
@@ -2035,6 +2045,7 @@
     var s = ui.simInput;
     var r = calcSugerencia(s, state.settings);
     var esAdminSim = ui.sesion && ui.sesion.rol === "admin";
+    var precioEditadoManual = !r.error && s.precioManual !== null && s.precioManual !== undefined && s.precioManual !== "" && !isNaN(s.precioManual) && Math.round(Number(s.precioManual)) !== Math.round(r.precioSugerido);
     var resultHtml;
     if (r.error) {
       resultHtml = '<div class="banner">' + r.error + "</div>";
@@ -2048,6 +2059,10 @@
         '<div class="row total"><span>Precio sugerido</span><span>' + fmt(r.precioSugerido) + "</span></div>" +
         (esAdminSim ? '<div class="row"><span>→ Comisión del chofer (' + state.settings.comisionPct + '%)</span><span>' + fmt(r.comisionChofer) + "</span></div>" : "") +
         (esAdminSim ? '<div class="row"><span>→ Utilidad para Romanche a ese precio</span><span>' + fmt(r.utilidad) + "</span></div>" : "") +
+        '<div class="field" style="margin-top:10px;"><label>Precio final a cobrar (edítalo si lo encuentras caro o barato)</label><input type="number" id="sim-precio-manual" min="0" step="1" value="' + Math.round(precioFinalDeSimulacion(s, r)) + '"></div>' +
+        (precioEditadoManual
+          ? '<p class="hint">Vas a usar ' + fmt(precioFinalDeSimulacion(s, r)) + ' en vez del precio sugerido en la cotización y al pasarla a "Tomar viaje". <button type="button" class="del-btn" data-action="reset-precio-manual">volver al precio sugerido</button></p>'
+          : "") +
       "</div>";
     }
 
@@ -2378,6 +2393,7 @@
             guardarRemoto(function () { return window.__gruasDB.guardarServicio(sPago); }, sPago.pagado ? "Viaje marcado como pagado" : "Viaje marcado como pendiente");
           }
         }
+        if (act === "reset-precio-manual") { ui.simInput.precioManual = null; render(); }
         if (act === "cerrar-lightbox") { ui.lightbox = null; render(); }
         if (act === "cerrar-informe") { ui.informeImg = null; render(); }
         if (act === "informe") { generarInformeServicio(action.getAttribute("data-id")); }
@@ -2480,7 +2496,7 @@
         if (form && !r.error) {
           form.elements["tipo"].value = ui.simInput.tipo;
           form.elements["km"].value = Math.round(r.kmTotal);
-          form.elements["precio"].value = Math.round(r.precioSugerido);
+          form.elements["precio"].value = Math.round(precioFinalDeSimulacion(ui.simInput, r));
           form.elements["noRueda"].checked = ui.simInput.noRueda;
           form.elements["nocturno"].checked = ui.simInput.nocturno;
           if (form.elements["cliente"] && ui.simInput.cliente) form.elements["cliente"].value = ui.simInput.cliente;
@@ -2558,6 +2574,7 @@
       if (e.target.id === "sim-ruta") { ui.simInput.ruta = e.target.value; }
       if (e.target.id === "sim-km") { ui.simInput.km = parseFloat(e.target.value) || 0; }
       if (e.target.id === "sim-km-acercamiento") { ui.simInput.kmAcercamiento = parseFloat(e.target.value) || 0; }
+      if (e.target.id === "sim-precio-manual") { ui.simInput.precioManual = parseFloat(e.target.value); }
       if (e.target.id === "historial-search") {
         ui.historialQuery = e.target.value;
         render();
