@@ -3434,7 +3434,19 @@
         guardarSesion(null);
       }
       wire();
+      render();
+      return;
     }
+    // Evita borrar un formulario que la persona está llenando justo en este momento:
+    // render() vuelve a dibujar toda la pantalla desde cero, y eso pisa cualquier
+    // campo que se haya escrito a mano pero todavía no se haya guardado (patente,
+    // cliente, precio, etc.). Si hay un campo de un formulario con el foco puesto,
+    // los datos nuevos ya quedaron guardados por dentro (arriba), pero la pantalla
+    // recién se actualiza cuando la persona termine de escribir, cambie de pestaña
+    // o guarde algo — así nunca se le borra lo que está tipeando.
+    var activo = document.activeElement;
+    var escribiendo = activo && /^(INPUT|TEXTAREA|SELECT)$/.test(activo.tagName) && activo.closest("form");
+    if (escribiendo) return;
     render();
   }
 
