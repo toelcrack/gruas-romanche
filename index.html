@@ -861,7 +861,9 @@
     sesion: null,
     loginError: null,
     instalable: false,
-    iosTipVisible: false
+    iosTipVisible: false,
+    viajeSubTab: "iniciar",
+    terminandoId: null
   };
   /* readOnly ya no distingue "lector" de "editor" (eso era un concepto de Claude Artifact);
      ahora solo significa "todavía no hay conexión con la base de datos", para desactivar
@@ -1457,7 +1459,7 @@
 
   /* ---------- rendering ---------- */
   function computeMonthTotals(ym) {
-    var rows = state.servicios.filter(function (s) { return ymOf(s.fecha) === ym; });
+    var rows = serviciosTerminados().filter(function (s) { return ymOf(s.fecha) === ym; });
     var ingresos = 0, comisiones = 0, variable = 0;
     rows.forEach(function (s) {
       var c = servicioCalc(s, state.settings);
@@ -1473,7 +1475,7 @@
 
   function computeAcumulado() {
     var utilidadBrutaTotal = 0;
-    state.servicios.forEach(function (s) {
+    serviciosTerminados().forEach(function (s) {
       var c = servicioCalc(s, state.settings);
       utilidadBrutaTotal += (s.precio || 0) - c.comision - c.costoVariable;
     });
@@ -1494,7 +1496,7 @@
   /* historial de autos: agrupa los despachos por patente (cada auto distinto que se ha atendido) */
   function computeAutosHistorial() {
     var map = {};
-    state.servicios.forEach(function (s) {
+    serviciosTerminados().forEach(function (s) {
       var pat = (s.patente || "").trim().toUpperCase() || "SIN PATENTE";
       if (!map[pat]) map[pat] = { patente: pat, cantidad: 0, total: 0, ultimaFecha: "", clientes: {}, marca: "", modelo: "", anio: "", _modeloFecha: "" };
       var a = map[pat];
@@ -1540,7 +1542,7 @@
      la utilidad neta del mes seleccionado. */
   function computeVentasPorPeriodo(keyFn, labelFn) {
     var map = {};
-    state.servicios.forEach(function (s) {
+    serviciosTerminados().forEach(function (s) {
       var key = keyFn(s.fecha || todayStr());
       if (!map[key]) map[key] = { key: key, count: 0, ingresos: 0, comisiones: 0, variable: 0 };
       var c = servicioCalc(s, state.settings);
@@ -1583,7 +1585,7 @@
   function renderResumen() {
     var acc = computeAcumulado();
     var ingresosHist = 0, comisionesHist = 0;
-    state.servicios.forEach(function (s) {
+    serviciosTerminados().forEach(function (s) {
       var c = servicioCalc(s, state.settings);
       ingresosHist += s.precio || 0;
       comisionesHist += c.comision;
@@ -1596,7 +1598,7 @@
     var half = t.utilidadNeta / 2;
 
     var query = (ui.historialQuery || "").trim().toLowerCase();
-    var all = state.servicios.slice().sort(function (a, b) { return (b.fecha + b.creado).localeCompare(a.fecha + a.creado); });
+    var all = serviciosTerminados().slice().sort(function (a, b) { return (b.fecha + b.creado).localeCompare(a.fecha + a.creado); });
     var rows = query
       ? all.filter(function (s) {
           return (s.patente || "").toLowerCase().indexOf(query) !== -1 ||
@@ -1616,7 +1618,7 @@
         "<h2>Resumen desde el inicio</h2>" +
         '<p class="hint">Todo lo acumulado desde el ' + state.settings.fechaInicio + " (" + acc.meses + " mes(es)). La numeración de despachos arranca en el N° 1 con el primer servicio cargado.</p>" +
         '<div class="kpi-grid" style="margin-bottom:14px;">' +
-          '<div class="kpi-card"><div class="kpi-label">Despachos totales</div><div class="kpi-value">' + state.servicios.length + "</div></div>" +
+          '<div class="kpi-card"><div class="kpi-label">Despachos totales</div><div class="kpi-value">' + serviciosTerminados().length + "</div></div>" +
           '<div class="kpi-card"><div class="kpi-label">Autos distintos atendidos</div><div class="kpi-value">' + autos.length + "</div></div>" +
           '<div class="kpi-card"><div class="kpi-label">Ingresos históricos</div><div class="kpi-value">' + fmt(ingresosHist) + "</div></div>" +
           '<div class="kpi-card"><div class="kpi-label">Comisiones pagadas</div><div class="kpi-value">' + fmt(comisionesHist) + "</div></div>" +
@@ -1631,6 +1633,7 @@
           '<div class="progress-track"><div class="progress-fill' + (progressPct >= 100 ? " full" : "") + '" style="width:' + progressPct + '%"></div></div>' +
         "</div>" +
       "</div>" +
+      renderViajesEnCursoCard() +
       '<div class="card">' +
         "<h2>Mes en curso</h2>" +
         '<div class="filter-row">' +
@@ -1678,7 +1681,7 @@
     }
     var byDay = {};
     days.forEach(function (d) { byDay[d.key] = d; });
-    state.servicios.forEach(function (s) {
+    serviciosTerminados().forEach(function (s) {
       if (byDay[s.fecha]) byDay[s.fecha].total += (s.precio || 0);
     });
     var max = Math.max.apply(null, days.map(function (d) { return d.total; }).concat([1]));
@@ -1837,7 +1840,7 @@
 
   function computeCombustibleReconciliacion(ym) {
     var estimado = 0;
-    state.servicios.forEach(function (s) {
+    serviciosTerminados().forEach(function (s) {
       if (ymOf(s.fecha) === ym) estimado += (s.km || 0) * (state.settings.precioLitro / state.settings.rendimiento);
     });
     var real = 0;
@@ -2027,7 +2030,177 @@
     return previos.length ? previos[0] : null;
   }
 
+  /* ---------- viajes "en curso" (iniciados pero sin terminar: ver sección de abajo) ---------- */
+  /* Un despacho normal (cargado de una vez, o "viaje antiguo") no tiene este campo, o lo tiene
+     en "terminado" — se trata igual que antes en todos lados. Solo "en_curso" es nuevo: ese
+     despacho todavía no tiene precio/fotos de entrega, y no debe contarse en los totales de
+     ingresos/historial hasta que se termine. */
+  function serviciosTerminados() {
+    return state.servicios.filter(function (s) { return s.estado !== "en_curso"; });
+  }
+  function serviciosEnCursoVisibles() {
+    var esAdmin = ui.sesion && ui.sesion.rol === "admin";
+    var nombre = ui.sesion ? ui.sesion.chofer : "";
+    var lista = state.servicios.filter(function (s) { return s.estado === "en_curso"; });
+    if (!esAdmin) lista = lista.filter(function (s) { return s.chofer === nombre; });
+    return lista.slice().sort(function (a, b) { return (b.creado || "").localeCompare(a.creado || ""); });
+  }
+  function renderViajesEnCursoCard() {
+    var lista = state.servicios.filter(function (s) { return s.estado === "en_curso"; })
+      .slice().sort(function (a, b) { return (b.creado || "").localeCompare(a.creado || ""); });
+    if (lista.length === 0) return "";
+    return (
+      '<div class="card">' +
+        "<h2>Viajes en curso ahora</h2>" +
+        '<p class="hint">Iniciados pero todavía sin terminar (sin precio ni foto de entrega, así que no suman en los totales de arriba todavía).</p>' +
+        '<div class="table-wrap"><table class="log"><thead><tr>' +
+          "<th>Patente</th><th>Cliente</th><th>Ruta</th><th>Chofer</th><th>Iniciado</th>" +
+        "</tr></thead><tbody>" +
+        lista.map(function (s) {
+          return "<tr>" +
+            '<td data-label="Patente">' + escapeHtml(s.patente || "—") + "</td>" +
+            '<td class="text" data-label="Cliente">' + escapeHtml(s.cliente || "—") + "</td>" +
+            '<td class="text" data-label="Ruta">' + escapeHtml(s.ruta || "—") + "</td>" +
+            '<td data-label="Chofer">' + escapeHtml(s.chofer || "—") + "</td>" +
+            '<td data-label="Iniciado">' + haceCuanto(s.creado) + "</td>" +
+            "</tr>";
+        }).join("") +
+        "</tbody></table></div>" +
+      "</div>"
+    );
+  }
+
+  function haceCuanto(isoStr) {
+    if (!isoStr) return "";
+    var ms = Date.now() - new Date(isoStr).getTime();
+    var min = Math.round(ms / 60000);
+    if (min < 1) return "recién";
+    if (min < 60) return "hace " + min + " min";
+    var horas = Math.round(min / 60);
+    if (horas < 24) return "hace " + horas + " h";
+    return "hace " + Math.round(horas / 24) + " d";
+  }
+
   function renderViaje() {
+    var esChofer = ui.sesion && ui.sesion.rol === "chofer";
+    var sub = ui.viajeSubTab || "iniciar";
+    var enCurso = serviciosEnCursoVisibles();
+    var pillBtn = function (key, label) {
+      return '<button type="button" class="btn ' + (sub === key ? "" : "ghost") + '" data-action="viaje-sub" data-sub="' + key + '" style="flex:1;min-width:140px;">' + escapeHtml(label) + "</button>";
+    };
+    var pills = '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px;">' +
+      pillBtn("iniciar", "Iniciar viaje") +
+      pillBtn("terminar", "Terminar viaje" + (enCurso.length ? " (" + enCurso.length + ")" : "")) +
+      pillBtn("antiguo", "Cargar completo (1 paso)") +
+      "</div>";
+    var body = sub === "terminar" ? renderTerminarViajeView(enCurso)
+      : sub === "antiguo" ? renderFormularioCompleto()
+      : renderFormularioIniciarViaje(esChofer);
+    return '<div class="card">' + "<h2>Tomar viaje</h2>" + pills + body + "</div>";
+  }
+
+  function renderFormularioIniciarViaje(esChofer) {
+    var choferFieldHtml = esChofer
+      ? '<div class="field"><label>Chofer</label><input type="text" value="' + escapeHtml(ui.sesion.chofer) + '" disabled>' +
+          '<input type="hidden" name="chofer" value="' + escapeHtml(ui.sesion.chofer) + '"></div>'
+      : '<div class="field"><label>Chofer</label><select name="chofer"><option value="">Elegir…</option>' +
+          (state.settings.choferes || []).map(function (c) { return '<option value="' + escapeHtml(c) + '"' + (c === state.settings.choferDefault ? " selected" : "") + '>' + escapeHtml(c) + "</option>"; }).join("") +
+        "</select></div>";
+    var fotosInicio = FOTO_KEYS.slice(0, 2); // "abajo" y "arriba": las dos fotos del momento de recoger el vehículo
+    return (
+      '<p class="hint">Completa esto apenas recojas el vehículo. Avisa a Tomás y Rafael al instante (notificación push). Cuando termines el servicio, ve a la pestaña "Terminar viaje" para agregar el precio, la forma de pago y la foto de entrega.</p>' +
+      (readOnly ? '<div class="banner">Vista de solo lectura: no puedes agregar servicios desde aquí.</div>' : "") +
+      '<form id="form-iniciar-viaje">' +
+        '<div class="grid-form">' +
+          '<div class="field"><label>Fecha</label><input type="date" name="fecha" value="' + todayStr() + '" required></div>' +
+          '<div class="field"><label>Patente</label><input type="text" name="patente" placeholder="Ej: AB123C" style="text-transform:uppercase;" list="patentes-conocidas" autocomplete="off">' +
+            '<label class="checkline" style="margin-top:6px;font-weight:400;"><input type="checkbox" name="sinPatente" id="chk-sin-patente-ini"> Objeto o vehículo sin patente (remolque, maquinaria, bote, etc.)</label>' +
+            '<datalist id="patentes-conocidas">' + patentesConocidas().map(function (p) { return '<option value="' + escapeHtml(p) + '">'; }).join("") + "</datalist>" +
+            '<span class="hint" style="display:block;margin-top:4px;">Si ya atendimos ese auto antes, el cliente se completa solo.</span>' +
+          "</div>" +
+          '<div class="field"><label>Cliente</label><input type="text" name="cliente" placeholder="Nombre del cliente" required></div>' +
+          '<div class="field"><label>Marca (opcional)</label><input type="text" name="marca" id="input-marca-auto" placeholder="Se completa sola"></div>' +
+          '<div class="field"><label>Modelo (opcional)</label><input type="text" name="modelo" id="input-modelo-auto" placeholder="Se completa solo"></div>' +
+          '<div class="field"><label>Año (opcional)</label><input type="number" name="anio" id="input-anio-auto" min="1950" max="2100" step="1" placeholder="Se completa solo"></div>' +
+          choferFieldHtml +
+          '<div class="field"><label>Origen</label><input type="text" name="origen" placeholder="Ej: Providencia" list="comunas-ruta" required>' +
+            '<div class="destinos-frecuentes">' + DESTINOS_FRECUENTES.map(function (d) {
+              return '<button type="button" class="chip-destino" data-action="origen-frecuente" data-origen="' + escapeHtml(d) + '">' + escapeHtml(d) + '</button>';
+            }).join("") + '</div>' +
+          "</div>" +
+          '<div class="field"><label>Destino</label><input type="text" name="destino" placeholder="Ej: Maipú" list="comunas-ruta" required>' +
+            '<div class="destinos-frecuentes">' + DESTINOS_FRECUENTES.map(function (d) {
+              return '<button type="button" class="chip-destino" data-action="destino-frecuente" data-destino="' + escapeHtml(d) + '">' + escapeHtml(d) + '</button>';
+            }).join("") + '</div>' +
+          "</div>" +
+          '<datalist id="comunas-ruta">' + COMUNAS.map(function (c) { return '<option value="' + escapeHtml(c.n) + '">'; }).join("") + "</datalist>" +
+          '<div class="field span-2 foto-field"><label>Fotos al recoger el vehículo (obligatorias)</label>' +
+            '<div class="foto-row">' + fotosInicio.map(fotoSlotHtml).join("") + "</div>" +
+          "</div>" +
+        "</div>" +
+        '<div class="actions-row">' +
+          '<button type="submit" class="btn" ' + (readOnly ? "disabled" : "") + '>Iniciar viaje y avisar</button>' +
+          '<button type="button" class="btn ghost" id="btn-cancelar-iniciar-viaje">Cancelar</button>' +
+        "</div>" +
+      "</form>"
+    );
+  }
+
+  function renderTerminarViajeView(enCurso) {
+    if (ui.terminandoId) {
+      var s = state.servicios.find(function (x) { return x.id === ui.terminandoId; });
+      if (!s) { ui.terminandoId = null; }
+      else return renderFormularioTerminarViaje(s);
+    }
+    if (enCurso.length === 0) {
+      return '<div class="empty-state">No tienes viajes en curso para terminar. Inícialos desde la pestaña "Iniciar viaje".</div>';
+    }
+    return '<div class="table-wrap"><table class="log"><thead><tr>' +
+      "<th>Patente</th><th>Cliente</th><th>Ruta</th>" + (ui.sesion && ui.sesion.rol === "admin" ? "<th>Chofer</th>" : "") + "<th>Iniciado</th><th></th>" +
+      "</tr></thead><tbody>" +
+      enCurso.map(function (s) {
+        return "<tr>" +
+          '<td data-label="Patente">' + escapeHtml(s.patente || "—") + "</td>" +
+          '<td class="text" data-label="Cliente">' + escapeHtml(s.cliente || "—") + "</td>" +
+          '<td class="text" data-label="Ruta">' + escapeHtml(s.ruta || "—") + "</td>" +
+          (ui.sesion && ui.sesion.rol === "admin" ? '<td data-label="Chofer">' + escapeHtml(s.chofer || "—") + "</td>" : "") +
+          '<td data-label="Iniciado">' + haceCuanto(s.creado) + "</td>" +
+          '<td><button type="button" class="btn" data-action="terminar-elegir" data-id="' + s.id + '">Terminar</button></td>' +
+          "</tr>";
+      }).join("") +
+      "</tbody></table></div>";
+  }
+
+  function renderFormularioTerminarViaje(s) {
+    return (
+      '<div class="card" style="background:var(--surface-2);margin-bottom:16px;">' +
+        '<p class="hint" style="margin:0;"><strong>' + escapeHtml(s.patente || "SIN PATENTE") + "</strong> — " + escapeHtml(s.cliente || "") + " — " + escapeHtml(s.ruta || "") + " — " + escapeHtml(s.chofer || "") + " — iniciado " + haceCuanto(s.creado) + "</p>" +
+      "</div>" +
+      '<form id="form-terminar-viaje" data-id="' + s.id + '">' +
+        '<div class="grid-form">' +
+          '<div class="field"><label>Tipo</label><select name="tipo"><option value="urbano">Urbano</option><option value="interurbano">Interurbano</option></select></div>' +
+          '<div class="field"><label>Km recorridos</label><input type="number" name="km" min="0" step="1" value="15" required></div>' +
+          '<div class="field"><label>Valor cobrado</label><input type="number" name="precio" min="0" step="1" required></div>' +
+          '<div class="field"><label>Forma de pago</label><select name="pago"><option>Efectivo</option><option>Transferencia</option><option>Tarjeta</option></select></div>' +
+          '<div class="field span-2"><label>Notas (opcional)</label><input type="text" name="notas" placeholder="Ej: vehículo con llave, cliente frecuente..."></div>' +
+          '<div class="field span-2 foto-field"><label>Foto al dejarlo en destino (obligatoria)</label>' +
+            '<div class="foto-row">' + fotoSlotHtml(FOTO_KEYS[2]) + "</div>" +
+          "</div>" +
+        "</div>" +
+        '<div style="display:flex;gap:20px;flex-wrap:wrap;margin-top:6px;">' +
+          '<label class="checkline"><input type="checkbox" name="noRueda"> Vehículo no rueda / siniestrado</label>' +
+          '<label class="checkline"><input type="checkbox" name="nocturno"> Horario nocturno / fin de semana</label>' +
+          '<label class="checkline" style="background:rgba(52,214,113,0.08);border:1px solid rgba(52,214,113,0.35);border-radius:10px;padding:6px 12px;"><input type="checkbox" name="pagadoAlCrear"> Ya está pagado (si no, queda pendiente)</label>' +
+        "</div>" +
+        '<div class="actions-row">' +
+          '<button type="submit" class="btn" ' + (readOnly ? "disabled" : "") + '>Terminar viaje y generar informe</button>' +
+          '<button type="button" class="btn ghost" id="btn-cancelar-terminar-viaje">Volver a la lista</button>' +
+        "</div>" +
+      "</form>"
+    );
+  }
+
+  function renderFormularioCompleto() {
     var esChofer = ui.sesion && ui.sesion.rol === "chofer";
     var choferFieldHtml = esChofer
       ? '<div class="field"><label>Chofer</label><input type="text" value="' + escapeHtml(ui.sesion.chofer) + '" disabled>' +
@@ -2036,9 +2209,7 @@
           (state.settings.choferes || []).map(function (c) { return '<option value="' + escapeHtml(c) + '"' + (c === state.settings.choferDefault ? " selected" : "") + '>' + escapeHtml(c) + "</option>"; }).join("") +
         "</select></div>";
     return (
-      '<div class="card">' +
-        "<h2>Tomar el viaje</h2>" +
-        '<p class="hint">' + (esChofer ? "Hola, " + escapeHtml(ui.sesion.chofer) + ". C" : "C") + 'omplétalo apenas termines el servicio: la comisión y el combustible se calculan solos. Patente, cliente y valor quedan anotados en el informe junto con las 3 fotos obligatorias — el respaldo del estado del vehículo al recogerlo y al entregarlo. Al guardar, el informe se genera automáticamente. ¿Estás cargando un viaje de hace tiempo? Marca "Viaje antiguo" más abajo, pon la fecha real en que ocurrió y las fotos dejan de ser obligatorias — así el historial queda ordenado por esa fecha, igual que si lo hubieras cargado el mismo día.</p>' +
+        '<p class="hint">' + (esChofer ? "Hola, " + escapeHtml(ui.sesion.chofer) + ". C" : "C") + 'arga el viaje completo de una sola vez (útil para un viaje antiguo que ya terminó, o si prefieres no usar el modo de dos pasos). La comisión y el combustible se calculan solos. Patente, cliente y valor quedan anotados en el informe junto con las fotos — el respaldo del estado del vehículo al recogerlo y al entregarlo. Al guardar, el informe se genera automáticamente y <strong>no se envía notificación de inicio/fin</strong> (esas avisan solo en el modo de dos pasos). ¿Estás cargando un viaje de hace tiempo? Marca "Viaje antiguo" más abajo, pon la fecha real en que ocurrió y las fotos dejan de ser obligatorias.</p>' +
         (readOnly ? '<div class="banner">Vista de solo lectura: no puedes agregar servicios desde aquí.</div>' : "") +
         '<form id="form-servicio">' +
           '<label class="checkline viejo-toggle"><input type="checkbox" name="viejo" id="chk-viaje-antiguo"> Viaje antiguo (ya terminado hace tiempo, sin fotos disponibles)</label>' +
@@ -2084,20 +2255,21 @@
             (esChofer ? "" : '<button type="button" class="btn secondary" id="btn-sugerir-precio">Sugerir precio con el cotizador</button>') +
             '<button type="button" class="btn ghost" id="btn-cancelar-viaje">Cancelar</button>' +
           "</div>" +
-        "</form>" +
-      "</div>"
+        "</form>"
     );
   }
 
   /* ---------- página (chofer): Mis despachos ---------- */
   function renderMisDespachos() {
     var nombre = ui.sesion ? ui.sesion.chofer : "";
-    var rows = state.servicios.filter(function (s) { return s.chofer === nombre; })
+    var rows = serviciosTerminados().filter(function (s) { return s.chofer === nombre; })
       .slice().sort(function (a, b) { return (b.fecha + b.creado).localeCompare(a.fecha + a.creado); });
+    var enCurso = serviciosEnCursoVisibles();
     return (
       '<div class="card">' +
         "<h2>Mis despachos</h2>" +
         '<p class="hint">Solo tus propios despachos, ' + escapeHtml(nombre) + '. Puedes volver a generar el informe de cualquiera de ellos.</p>' +
+        (enCurso.length ? '<div class="banner">Tienes ' + enCurso.length + ' viaje(s) en curso sin terminar. Ve a "Tomar viaje" → "Terminar viaje" para cerrarlos.</div>' : "") +
         renderServiciosTable(rows, "Todavía no tienes despachos registrados.", { ocultarFinanzas: true, accionesLimitadas: true }) +
       "</div>"
     );
@@ -2107,16 +2279,19 @@
     var esAdmin = ui.sesion && ui.sesion.rol === "admin";
     var esTomasViajes = !!(ui.sesion && ui.sesion.rol === "admin" && normalizarUsuario(ui.sesion.nombre) === normalizarUsuario("Tomás"));
     var nombre = ui.sesion ? ui.sesion.chofer : "";
-    var rows = (esAdmin ? state.servicios : state.servicios.filter(function (s) { return s.chofer === nombre; }))
+    var terminados = serviciosTerminados();
+    var rows = (esAdmin ? terminados : terminados.filter(function (s) { return s.chofer === nombre; }))
       .slice().sort(function (a, b) { return (b.fecha + b.creado).localeCompare(a.fecha + a.creado); });
     var pendientes = rows.filter(function (s) { return !s.pagado; });
     var totalPendiente = pendientes.reduce(function (sum, s) { return sum + (s.precio || 0); }, 0);
+    var enCursoViajes = serviciosEnCursoVisibles();
     return (
       '<div class="card">' +
         "<h2>Viajes</h2>" +
         '<p class="hint">' + (esAdmin
           ? "Todos los despachos de la empresa, con su estado de pago. Solo el administrador puede marcar un viaje como pagado."
           : "Tus propios despachos, con su estado de pago. Solo el administrador puede confirmar un pago.") + "</p>" +
+        (enCursoViajes.length ? '<div class="banner">' + enCursoViajes.length + ' viaje(s) en curso sin terminar todavía (no aparecen aquí hasta que se cierren). Ve a "Tomar viaje" → "Terminar viaje".</div>' : "") +
         (rows.length
           ? '<div class="kpi-grid" style="margin-bottom:14px;">' +
               '<div class="kpi-card"><div class="kpi-label">Viajes pendientes de pago</div><div class="kpi-value ' + (pendientes.length > 0 ? "bad" : "good") + '">' + pendientes.length + "</div></div>" +
@@ -2577,6 +2752,17 @@
       var action = e.target.closest("[data-action]");
       if (action) {
         var act = action.getAttribute("data-action");
+        if (act === "viaje-sub") {
+          ui.viajeSubTab = action.getAttribute("data-sub");
+          ui.terminandoId = null;
+          ui.fotoPendiente = { abajo: null, arriba: null, entrega: null };
+          render();
+        }
+        if (act === "terminar-elegir") {
+          ui.terminandoId = action.getAttribute("data-id");
+          ui.fotoPendiente = { abajo: null, arriba: null, entrega: null };
+          render();
+        }
         if (act === "del-ask") { ui.pendingDelete = action.getAttribute("data-id"); render(); }
         if (act === "del-no") { ui.pendingDelete = null; render(); }
         if (act === "del-yes") {
@@ -2723,6 +2909,18 @@
         showToast("Formulario cancelado. Puedes empezar de nuevo.");
         return;
       }
+      if (e.target.id === "btn-cancelar-iniciar-viaje") {
+        ui.fotoPendiente = { abajo: null, arriba: null, entrega: null };
+        render();
+        showToast("Formulario cancelado. Puedes empezar de nuevo.");
+        return;
+      }
+      if (e.target.id === "btn-cancelar-terminar-viaje") {
+        ui.terminandoId = null;
+        ui.fotoPendiente = { abajo: null, arriba: null, entrega: null };
+        render();
+        return;
+      }
       if (e.target.id === "btn-mapa-reset") {
         ui.mapa.origen = null;
         ui.mapa.destino = null;
@@ -2785,7 +2983,7 @@
         ui.mesFiltro = e.target.value;
         render();
       }
-      if (e.target.name === "patente" && e.target.form && e.target.form.id === "form-servicio") {
+      if (e.target.name === "patente" && e.target.form && (e.target.form.id === "form-servicio" || e.target.form.id === "form-iniciar-viaje")) {
         var patVal = (e.target.value || "").trim().toUpperCase();
         var form = e.target.form;
         var marcaInput = form.querySelector('[name="marca"]');
@@ -2971,6 +3169,7 @@
           anio: d.anio || null,
           noRueda: !!d.noRueda,
           nocturno: !!d.nocturno,
+          estado: "terminado",
           fotos: { abajo: ui.fotoPendiente.abajo, arriba: ui.fotoPendiente.arriba, entrega: ui.fotoPendiente.entrega }
         };
         state.servicios.push(nuevoServicio);
@@ -2980,6 +3179,71 @@
         guardarRemoto(function () { return window.__gruasDB.guardarServicio(nuevoServicio); }, "Servicio guardado");
         showToast("Servicio guardado, generando informe…");
         generarInformeServicio(nuevoId);
+      }
+
+      if (form.id === "form-iniciar-viaje") {
+        var di = readForm(form);
+        var origenTrimI = (di.origen || "").trim();
+        var destinoTrimI = (di.destino || "").trim();
+        if (!origenTrimI || !destinoTrimI) { showToast("Completa el origen y el destino."); return; }
+        if (!di.sinPatente && (!di.patente || !di.patente.trim())) { showToast("Falta la patente del vehículo, o marca \"Objeto o vehículo sin patente\"."); return; }
+        if (!di.cliente || !di.cliente.trim()) { showToast("Falta el nombre del cliente."); return; }
+        var fotosInicioKeys = FOTO_KEYS.slice(0, 2);
+        var faltanIni = fotosInicioKeys.filter(function (fk) { return !ui.fotoPendiente[fk.key]; });
+        if (faltanIni.length) {
+          showToast("Faltan fotos: " + faltanIni.map(function (fk) { return fk.shortLabel; }).join(", ") + ".");
+          return;
+        }
+        var nuevoIdIni = uid();
+        var choferFinalIni = (ui.sesion && ui.sesion.rol === "chofer") ? ui.sesion.chofer : (di.chofer || "");
+        var nuevoEnCurso = {
+          id: nuevoIdIni,
+          folio: nextFolio(),
+          creado: new Date().toISOString(),
+          estado: "en_curso",
+          fecha: di.fecha || todayStr(),
+          chofer: choferFinalIni,
+          cliente: di.cliente.trim(),
+          patente: (di.patente && di.patente.trim()) ? di.patente.trim().toUpperCase() : "SIN PATENTE",
+          origen: origenTrimI,
+          destino: destinoTrimI,
+          ruta: origenTrimI + " → " + destinoTrimI,
+          marca: (di.marca || "").trim(),
+          modelo: (di.modelo || "").trim(),
+          anio: di.anio || null,
+          fotos: { abajo: ui.fotoPendiente.abajo, arriba: ui.fotoPendiente.arriba, entrega: null }
+        };
+        state.servicios.push(nuevoEnCurso);
+        ui.fotoPendiente = { abajo: null, arriba: null, entrega: null };
+        ui.viajeSubTab = "terminar";
+        render();
+        guardarRemoto(function () { return window.__gruasDB.guardarServicio(nuevoEnCurso); }, "Viaje iniciado: se avisó a Tomás y Rafael");
+      }
+
+      if (form.id === "form-terminar-viaje") {
+        var dt = readForm(form);
+        if (!dt.precio) { showToast("Falta el valor cobrado."); return; }
+        if (!ui.fotoPendiente.entrega) { showToast("Falta la foto de entrega."); return; }
+        var idTerminar = form.getAttribute("data-id");
+        var sTerminar = state.servicios.find(function (x) { return x.id === idTerminar; });
+        if (!sTerminar) { showToast("No se encontró el viaje."); return; }
+        sTerminar.estado = "terminado";
+        sTerminar.tipo = dt.tipo;
+        sTerminar.km = dt.km;
+        sTerminar.precio = dt.precio;
+        sTerminar.pago = dt.pago;
+        sTerminar.pagado = !!dt.pagadoAlCrear;
+        sTerminar.notas = dt.notas;
+        sTerminar.noRueda = !!dt.noRueda;
+        sTerminar.nocturno = !!dt.nocturno;
+        sTerminar.fotos = Object.assign({}, sTerminar.fotos, { entrega: ui.fotoPendiente.entrega });
+        ui.mesFiltro = ymOf(sTerminar.fecha || todayStr());
+        ui.fotoPendiente = { abajo: null, arriba: null, entrega: null };
+        ui.terminandoId = null;
+        render();
+        guardarRemoto(function () { return window.__gruasDB.guardarServicio(sTerminar); }, "Viaje terminado: se avisó a Tomás y Rafael");
+        showToast("Viaje terminado, generando informe…");
+        generarInformeServicio(idTerminar);
       }
 
       if (form.id === "form-gasto") {

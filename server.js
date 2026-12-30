@@ -24,6 +24,29 @@ const { Pool } = require("pg");
 const PORT = process.env.PORT || 3000;
 const connectionString = process.env.DATABASE_URL;
 
+// ---------- notificaciones push (ntfy.sh) ----------
+// Sin Firebase (decision explicita de Tomas), usamos ntfy.sh: un servicio
+// gratis de notificaciones push que no requiere cuenta ni backend propio.
+// Tomas y Rafael se suscriben, desde la app ntfy en su celular, a este mismo
+// "topic" (el topic funciona como una clave: cualquiera que lo conozca puede
+// mandar o leer notificaciones ahi, asi que no es informacion sensible, pero
+// tampoco conviene publicarlo en un lugar indexable por buscadores).
+// Se puede cambiar sin tocar el codigo agregando la variable de entorno
+// NTFY_TOPIC en Railway.
+const NTFY_TOPIC = process.env.NTFY_TOPIC || "gruas-romanche-despachos-k7m2qx9d";
+
+async function notificar(titulo, mensaje) {
+  try {
+    await fetch("https://ntfy.sh/" + NTFY_TOPIC, {
+      method: "POST",
+      headers: { "Title": titulo },
+      body: mensaje
+    });
+  } catch (e) {
+    console.error("No se pudo enviar la notificacion push (ntfy):", e);
+  }
+}
+
 if (!connectionString) {
   console.error(
     "Falta la variable de entorno DATABASE_URL. En Railway: agrega un plugin " +
@@ -153,21 +176,43 @@ app.put("/api/servicios/:id", async (req, res) => {
     const body = Object.assign({}, req.body, { id: id });
     delete body.folio; // el folio lo asigna el servidor (SERIAL), nunca el cliente
 
-    const existente = await pool.query("SELECT folio FROM servicios WHERE id = $1", [id]);
-    if (existente.rows.length) {
+    const existente = await pool.query("SELECT folio, data FROM servicios WHERE id = $1", [id]);
+    const esNuevo = existente.rows.length === 0;
+    const estadoAnterior = esNuevo ? null : ((existente.rows[0].data && existente.rows[0].data.estado) || "terminado");
+    const estadoNuevo = body.estado || "terminado";
+
+    let dataFinal;
+    if (!esNuevo) {
       const folio = existente.rows[0].folio;
-      const dataFinal = Object.assign({}, body, { folio: folio });
+      dataFinal = Object.assign({}, body, { folio: folio });
       await pool.query("UPDATE servicios SET data = $2 WHERE id = $1", [id, dataFinal]);
-      res.json(dataFinal);
     } else {
       const ins = await pool.query(
         "INSERT INTO servicios (id, data) VALUES ($1, $2) RETURNING folio",
         [id, body]
       );
       const folio = ins.rows[0].folio;
-      const dataFinal = Object.assign({}, body, { folio: folio });
+      dataFinal = Object.assign({}, body, { folio: folio });
       await pool.query("UPDATE servicios SET data = $2 WHERE id = $1", [id, dataFinal]);
-      res.json(dataFinal);
+    }
+    res.json(dataFinal);
+
+    // Notificacion push: solo al iniciar un viaje nuevo (modo de dos pasos) y al
+    // terminarlo. Un despacho cargado completo de una vez ("viaje antiguo" o el
+    // formulario de 1 paso), o la simple edicion de uno ya terminado (marcar
+    // pagado, corregir la fecha, etc.), no dispara ninguna notificacion.
+    if (esNuevo && estadoNuevo === "en_curso") {
+      notificar(
+        "Gruas Romanche: inicio de viaje",
+        "🚚 " + (dataFinal.chofer || "Chofer") + " inicio un viaje: " + (dataFinal.patente || "SIN PATENTE") +
+        " - " + (dataFinal.origen || "?") + " -> " + (dataFinal.destino || "?")
+      );
+    } else if (!esNuevo && estadoAnterior === "en_curso" && estadoNuevo === "terminado") {
+      notificar(
+        "Gruas Romanche: viaje terminado",
+        "✅ " + (dataFinal.chofer || "Chofer") + " termino el viaje: " + (dataFinal.patente || "SIN PATENTE") +
+        " - $" + (dataFinal.precio || 0) + " (" + (dataFinal.pago || "sin forma de pago") + ")"
+      );
     }
   } catch (e) {
     console.error("Error en PUT /api/servicios/:id:", e);
