@@ -194,6 +194,8 @@
   .destinos-frecuentes { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
   .chip-destino { background: var(--accent-soft); border: 1px solid var(--accent); color: var(--accent); border-radius: 999px; padding: 6px 12px; font-size: 13px; font-weight: 600; cursor: pointer; }
   .chip-destino:hover { background: var(--accent); color: var(--accent-ink); }
+  .fecha-edit { display: flex; flex-direction: column; gap: 6px; }
+  .fecha-edit input[type="date"] { font-size: 13px; padding: 4px 6px; }
 
   .btn {
     font-family: var(--font-display); text-transform: uppercase; letter-spacing: .04em; font-size: 13px;
@@ -928,6 +930,7 @@
     activeTab: "resumen",
     mesFiltro: null,
     pendingDelete: null,
+    pendingEditFecha: null,
     simInput: { tipo: "urbano", km: 15, kmAcercamiento: 0, noRueda: false, nocturno: false, cliente: "", ruta: "", precioManual: null },
     mapa: { origen: null, destino: null, desde: null },
     historialQuery: "",
@@ -1843,10 +1846,20 @@
     }).join("") + "</div>";
   }
 
+  function fechaCellHtml(s) {
+    if (ui.pendingEditFecha === s.id) {
+      return '<div class="fecha-edit"><input type="date" class="fecha-edit-input" data-id="' + s.id + '" value="' + s.fecha + '">' +
+        '<div class="row-actions"><button type="button" class="del-btn" data-action="fecha-guardar" data-id="' + s.id + '">Guardar</button>' +
+        '<button type="button" class="del-btn" data-action="fecha-cancelar">Cancelar</button></div></div>';
+    }
+    return s.fecha + ' <button type="button" class="del-btn" data-action="fecha-editar" data-id="' + s.id + '">editar</button>';
+  }
+
   function renderServiciosTable(rows, emptyMsg, opts) {
     opts = opts || {};
     var ocultarFinanzas = !!opts.ocultarFinanzas;
     var accionesLimitadas = !!opts.accionesLimitadas;
+    var esTomas = !!(ui.sesion && ui.sesion.rol === "admin" && normalizarUsuario(ui.sesion.nombre) === normalizarUsuario("Tomás"));
     if (rows.length === 0) {
       return '<div class="empty-state">' + emptyMsg + "</div>";
     }
@@ -1874,7 +1887,7 @@
           '<td class="util" data-label="Utilidad">' + fmt(c.utilidad) + "</td>";
         return "<tr class=\"" + (ocultarFinanzas ? "" : cls) + "\">" +
           '<td data-label="N°">' + (s.folio ? "#" + fmtNum(s.folio) : "—") + "</td>" +
-          '<td data-label="Fecha">' + s.fecha + "</td>" +
+          '<td data-label="Fecha">' + (esTomas ? fechaCellHtml(s) : s.fecha) + "</td>" +
           '<td data-label="Patente">' + escapeHtml(s.patente || "—") + "</td>" +
           '<td class="text" data-label="Cliente">' + escapeHtml(s.cliente || "—") + "</td>" +
           '<td class="text" data-label="Chofer">' + escapeHtml(s.chofer || "—") + "</td>" +
@@ -2631,6 +2644,21 @@
         if (act === "cerrar-ios-tip") {
           cerrarIosTip();
           render();
+        }
+        if (act === "fecha-editar") { ui.pendingEditFecha = action.getAttribute("data-id"); render(); }
+        if (act === "fecha-cancelar") { ui.pendingEditFecha = null; render(); }
+        if (act === "fecha-guardar") {
+          var idFecha = action.getAttribute("data-id");
+          var inputFecha = document.querySelector('.fecha-edit-input[data-id="' + idFecha + '"]');
+          var nuevaFecha = inputFecha ? inputFecha.value : "";
+          if (!nuevaFecha) { showToast("Elige una fecha válida."); return; }
+          var sFecha = state.servicios.find(function (x) { return x.id === idFecha; });
+          if (sFecha) {
+            sFecha.fecha = nuevaFecha;
+            ui.pendingEditFecha = null;
+            render();
+            guardarRemoto(function () { return window.__gruasDB.guardarServicio(sFecha); }, "Fecha actualizada");
+          }
         }
         if (act === "destino-frecuente") {
           var formDestino = action.closest("form");
