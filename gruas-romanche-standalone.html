@@ -843,8 +843,9 @@
   ];
   var ESTADO_LIMITE_BYTES = 15 * 1024 * 1024; // margen bajo el límite real de 16MB de la plataforma
 
-  // Talleres/destinos a los que se va seguido: aparecen como botones de acceso rápido
-  // en el campo "Destino" para no tener que escribirlos cada vez.
+  // Talleres a los que se va seguido: aparecen como botones de acceso rápido
+  // tanto en el campo "Origen" como en "Destino" (sirven como punto de partida o de
+  // llegada, según el viaje) para no tener que escribirlos cada vez.
   var DESTINOS_FRECUENTES = [
     "Nácar Automotriz (Padre Hurtado)",
     "Roman Garage (Padre Hurtado)"
@@ -2044,7 +2045,11 @@
             '<div class="field"><label>Modelo (opcional)</label><input type="text" name="modelo" id="input-modelo-auto" placeholder="Se completa solo"></div>' +
             '<div class="field"><label>Año (opcional)</label><input type="number" name="anio" id="input-anio-auto" min="1950" max="2100" step="1" placeholder="Se completa solo"></div>' +
             choferFieldHtml +
-            '<div class="field"><label>Origen</label><input type="text" name="origen" placeholder="Ej: Providencia" required></div>' +
+            '<div class="field"><label>Origen</label><input type="text" name="origen" placeholder="Ej: Providencia" required>' +
+              '<div class="destinos-frecuentes">' + DESTINOS_FRECUENTES.map(function (d) {
+                return '<button type="button" class="chip-destino" data-action="origen-frecuente" data-origen="' + escapeHtml(d) + '">' + escapeHtml(d) + '</button>';
+              }).join("") + '</div>' +
+            "</div>" +
             '<div class="field"><label>Destino</label><input type="text" name="destino" placeholder="Ej: Maipú" required>' +
               '<div class="destinos-frecuentes">' + DESTINOS_FRECUENTES.map(function (d) {
                 return '<button type="button" class="chip-destino" data-action="destino-frecuente" data-destino="' + escapeHtml(d) + '">' + escapeHtml(d) + '</button>';
@@ -2667,6 +2672,14 @@
           if (destinoInput) {
             destinoInput.value = action.getAttribute("data-destino") || "";
             destinoInput.focus();
+          }
+        }
+        if (act === "origen-frecuente") {
+          var formOrigen = action.closest("form");
+          var origenInput = formOrigen ? formOrigen.querySelector('[name="origen"]') : null;
+          if (origenInput) {
+            origenInput.value = action.getAttribute("data-origen") || "";
+            origenInput.focus();
           }
         }
         return;
