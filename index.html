@@ -432,8 +432,75 @@
   }
 
   if (FIREBASE_CONFIG.apiKey === "FIREBASE_API_KEY_AQUI") {
-    // Todavía no se configuró Firebase: no hacemos nada y dejamos que el script
-    // principal use la semilla local (modo solo-lectura/local, ver init() más abajo).
+    /* Todavía no se configuró Firebase (decisión explícita: no usar Firebase por ahora).
+       Antes de este cambio, mientras no hubiera Firebase, los datos quedaban SOLO en la
+       memoria de la pestaña abierta: se perdían apenas se cerraba o recargaba la página,
+       sin ningún aviso claro (bug encontrado y corregido el 30 de diciembre de 2026).
+       Ahora, en su lugar, se guardan de verdad en este dispositivo con IndexedDB — no
+       se comparten en tiempo real entre celulares (para eso sí hace falta una base de
+       datos compartida como Firestore), pero sobreviven a cerrar la pestaña, recargar
+       la página o reiniciar el celular. */
+    var DB_NAME = "gruasRomancheLocal";
+    var DB_VERSION = 1;
+    var STORE_SETTINGS = "settings";
+    var STORE_SERVICIOS = "servicios";
+    var STORE_GASTOS = "gastos";
+    var SETTINGS_KEY = "principal";
+
+    function abrirDBLocal() {
+      return new Promise(function (resolve, reject) {
+        if (!window.indexedDB) { reject(new Error("IndexedDB no disponible")); return; }
+        var req = indexedDB.open(DB_NAME, DB_VERSION);
+        req.onupgradeneeded = function (ev) {
+          var db = ev.target.result;
+          if (!db.objectStoreNames.contains(STORE_SETTINGS)) db.createObjectStore(STORE_SETTINGS);
+          if (!db.objectStoreNames.contains(STORE_SERVICIOS)) db.createObjectStore(STORE_SERVICIOS, { keyPath: "id" });
+          if (!db.objectStoreNames.contains(STORE_GASTOS)) db.createObjectStore(STORE_GASTOS, { keyPath: "id" });
+        };
+        req.onsuccess = function (ev) { resolve(ev.target.result); };
+        req.onerror = function () { reject(req.error); };
+      });
+    }
+    function idbReq(request) {
+      return new Promise(function (resolve, reject) {
+        request.onsuccess = function () { resolve(request.result); };
+        request.onerror = function () { reject(request.error); };
+      });
+    }
+    function leerTodoLocal(db) {
+      return Promise.all([
+        idbReq(db.transaction(STORE_SETTINGS, "readonly").objectStore(STORE_SETTINGS).get(SETTINGS_KEY)),
+        idbReq(db.transaction(STORE_SERVICIOS, "readonly").objectStore(STORE_SERVICIOS).getAll()),
+        idbReq(db.transaction(STORE_GASTOS, "readonly").objectStore(STORE_GASTOS).getAll())
+      ]).then(function (res) {
+        return { settings: res[0] || {}, servicios: res[1] || [], gastos: res[2] || [] };
+      });
+    }
+
+    abrirDBLocal().then(function (db) {
+      window.__gruasDB = {
+        guardarSettings: function (settingsObj) {
+          return idbReq(db.transaction(STORE_SETTINGS, "readwrite").objectStore(STORE_SETTINGS).put(settingsObj, SETTINGS_KEY));
+        },
+        guardarServicio: function (s) {
+          return idbReq(db.transaction(STORE_SERVICIOS, "readwrite").objectStore(STORE_SERVICIOS).put(s));
+        },
+        eliminarServicio: function (id) {
+          return idbReq(db.transaction(STORE_SERVICIOS, "readwrite").objectStore(STORE_SERVICIOS).delete(id));
+        },
+        guardarGasto: function (g) {
+          return idbReq(db.transaction(STORE_GASTOS, "readwrite").objectStore(STORE_GASTOS).put(g));
+        },
+        eliminarGasto: function (id) {
+          return idbReq(db.transaction(STORE_GASTOS, "readwrite").objectStore(STORE_GASTOS).delete(id));
+        }
+      };
+      return leerTodoLocal(db);
+    }).then(function (datos) {
+      emitState(datos);
+    }).catch(function () {
+      emitError("No se pudo abrir el almacenamiento local de este celular (modo privado o navegador muy antiguo). Los cambios no se van a guardar.");
+    });
   } else {
     import("https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js").then(function (appMod) {
       return Promise.all([
@@ -2881,10 +2948,15 @@
     // siempre — así la página sigue siendo usable para revisarla aunque falte conectar la base.
     setTimeout(function () {
       if (!huboCargaInicial) {
-        readOnly = true;
+        // Último recurso: si ni IndexedDB ni Firebase respondieron a tiempo, se muestra
+        // la app con la semilla embebida en modo solo lectura, para que al menos se
+        // pueda revisar (en vez de dejar "Cargando…" para siempre). aplicarEstadoRemoto
+        // reactiva readOnly=false siempre, así que se vuelve a dejar en true después.
         aplicarEstadoRemoto(window.__gruasSemilla);
+        readOnly = true;
+        render();
       }
-    }, 6000);
+    }, 8000);
   }
 
 
