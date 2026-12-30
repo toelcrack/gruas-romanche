@@ -823,7 +823,8 @@
     informe: '<svg viewBox="0 0 24 24"><path d="M7 2.5h7l4 4V21a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V3.5a1 1 0 0 1 1-1Z" stroke-linejoin="round"/><path d="M14 2.5V7h4" stroke-linejoin="round"/><path d="M8.5 12h7M8.5 15h7M8.5 18h4.5" stroke-linecap="round"/></svg>',
     cerrar: '<svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19" stroke-linecap="round"/></svg>',
     salir: '<svg viewBox="0 0 24 24"><path d="M9 21H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h4" stroke-linecap="round" stroke-linejoin="round"/><path d="M16 17l5-5-5-5M21 12H9" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-    pagos: '<svg viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="2.6"/><path d="M5.5 9v.01M18.5 15v.01" stroke-linecap="round"/></svg>'
+    pagos: '<svg viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="2.6"/><path d="M5.5 9v.01M18.5 15v.01" stroke-linecap="round"/></svg>',
+    descargar: '<svg viewBox="0 0 24 24"><path d="M12 3v12m0 0 4-4m-4 4-4-4" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" stroke-linecap="round" stroke-linejoin="round"/></svg>'
   };
 
   /* ---------- fotos del servicio ----------
@@ -2481,9 +2482,12 @@
     return (
       '<div class="overlay" id="informe-overlay">' +
         '<div class="overlay-box">' +
-          '<div class="overlay-close-row overlay-close-row-top"><button type="button" class="btn secondary" data-action="cerrar-informe">' + ICONS.cerrar + ' Cerrar</button></div>' +
+          '<div class="overlay-close-row overlay-close-row-top" style="justify-content:space-between;flex-wrap:wrap;gap:8px;">' +
+            '<a class="btn" style="display:inline-flex;align-items:center;text-decoration:none;" href="' + ui.informeImg + '" download="' + escapeHtml(ui.informeNombre || "informe.png") + '">' + ICONS.descargar + ' Descargar</a>' +
+            '<button type="button" class="btn secondary" data-action="cerrar-informe">' + ICONS.cerrar + ' Cerrar</button>' +
+          "</div>" +
           '<img src="' + ui.informeImg + '" alt="Informe de servicio">' +
-          '<p class="hint" style="margin:10px 0 0;text-align:center;">Mantén presionada la imagen para guardarla o compartirla, o clic derecho → Guardar imagen como.</p>' +
+          '<p class="hint" style="margin:10px 0 0;text-align:center;">Usa "Descargar" para guardarlo, o mantén presionada la imagen para guardarla o compartirla.</p>' +
         "</div>" +
       "</div>"
     );
