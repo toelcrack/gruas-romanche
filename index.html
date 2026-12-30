@@ -117,10 +117,14 @@
   .icon-btn-header svg { width: 20px; height: 20px; stroke: currentColor; fill: none; stroke-width: 1.8; }
   .icon-btn-header:active { opacity: .7; }
   .login-wrap { padding-bottom: 40px; }
-  .login-chofer-list { display: flex; flex-direction: column; gap: 10px; }
-  .login-chofer-btn { width: 100%; padding: 16px 20px; font-size: 15px; text-align: left; }
-  .login-admin-form { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; }
-  .login-admin-form .field { flex: 1; min-width: 160px; }
+  .login-center { max-width: 380px; margin: 40px auto 0; display: flex; flex-direction: column; align-items: center; gap: 18px; }
+  .login-brand { text-align: center; }
+  .login-brand h1 { font-family: var(--font-display); text-transform: uppercase; letter-spacing: .03em; font-size: 30px; margin: 0; }
+  .login-brand .accent-word { color: var(--accent); }
+  .login-form { width: 100%; display: flex; flex-direction: column; gap: 14px; margin: 0; }
+  .login-submit-btn { width: 100%; padding: 14px; font-size: 14px; margin-top: 4px; }
+  .login-foot-hint { color: var(--muted); font-size: 12.5px; text-align: center; margin: 0; max-width: 32ch; }
+  .login-error { width: 100%; background: var(--bad-soft); color: var(--bad); border-radius: 9px; padding: 10px 14px; font-size: 13px; text-align: center; box-sizing: border-box; }
   .user-badge { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
   .install-banner {
     display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
@@ -505,7 +509,11 @@
       socio2: "Rafael",
       choferDefault: "Juan Pablo Moreno",
       choferes: ["Juan Pablo Moreno"],
-      adminPin: "1234",
+      choferesPassword: { "Juan Pablo Moreno": "1234" },
+      usuariosAdmin: [
+        { nombre: "Tomás", password: "1234" },
+        { nombre: "Rafael", password: "1234" }
+      ],
       serviciosEsperadosMes: 40,
       comisionPct: 25,
       margenPct: 15,
@@ -810,6 +818,7 @@
     lightbox: null,
     informeImg: null,
     sesion: null,
+    loginError: null,
     instalable: false,
     iosTipVisible: false
   };
@@ -1657,32 +1666,20 @@
   }
 
   function renderLogin() {
-    var choferes = state.settings.choferes || [];
     return (
       '<div class="wrap login-wrap">' +
-        '<header class="hero"><div>' +
-          "<h1>Grúas <span class=\"accent-word\">Romanche</span></h1>" +
-          '<p class="tagline">¿Quién eres? Elige tu nombre para seguir.</p>' +
-        "</div></header>" +
-        renderInstallBanner() +
-        '<div class="card">' +
-          "<h2>Choferes</h2>" +
-          '<p class="hint">Vas a ver "Tomar viaje", el cotizador y tus propios despachos.</p>' +
-          '<div class="login-chofer-list">' +
-            (choferes.length === 0
-              ? '<p class="hint">Todavía no hay choferes cargados — entra como admin para agregarlos en Configuración.</p>'
-              : choferes.map(function (c) {
-                  return '<button type="button" class="btn secondary login-chofer-btn" data-action="login-chofer" data-chofer="' + escapeHtml(c) + '">' + escapeHtml(c) + "</button>";
-                }).join("")) +
+        '<div class="login-center">' +
+          '<div class="login-brand">' +
+            "<h1>Grúas <span class=\"accent-word\">Romanche</span></h1>" +
           "</div>" +
-        "</div>" +
-        '<div class="card">' +
-          "<h2>Administrador</h2>" +
-          '<p class="hint">Tomás y Rafael: ingresen el PIN para ver el resumen del negocio, el cotizador y la configuración.</p>' +
-          '<form id="form-login-admin" class="login-admin-form">' +
-            '<div class="field"><label>PIN de administrador</label><input type="password" name="pin" inputmode="numeric" autocomplete="off"></div>' +
-            '<button type="submit" class="btn">Entrar como admin</button>' +
+          renderInstallBanner() +
+          (ui.loginError ? '<div class="login-error">' + escapeHtml(ui.loginError) + "</div>" : "") +
+          '<form id="form-login" class="login-form card">' +
+            '<div class="field"><label>Usuario</label><input type="text" name="usuario" autocomplete="username" autocapitalize="words" placeholder="Tu nombre"></div>' +
+            '<div class="field"><label>Contraseña</label><input type="password" name="password" autocomplete="current-password" placeholder="Contraseña"></div>' +
+            '<button type="submit" class="btn login-submit-btn">Iniciar sesión</button>' +
           "</form>" +
+          '<p class="login-foot-hint">Pide tu usuario y contraseña al administrador si todavía no los tienes.</p>' +
         "</div>" +
         '<footer class="appfoot">Grúas Romanche · uso interno de la sociedad</footer>' +
       "</div>"
@@ -2125,23 +2122,29 @@
 
   function renderChoferesCard(s) {
     var choferes = s.choferes || [];
+    var pwMap = s.choferesPassword || {};
     return (
       '<div class="card">' +
         "<h2>Choferes</h2>" +
-        '<p class="hint">Se eligen desde esta lista al tomar un viaje, para evitar errores de tipeo. El marcado como "habitual" queda preseleccionado en el formulario.</p>' +
+        '<p class="hint">Se eligen desde esta lista al tomar un viaje, para evitar errores de tipeo. El marcado como "habitual" queda preseleccionado en el formulario. Cada chofer entra a la app con su nombre (tal como aparece aquí) y la contraseña que le asignes abajo.</p>' +
         (choferes.length === 0
           ? '<div class="empty-state">Todavía no hay choferes cargados.</div>'
-          : '<div class="table-wrap"><table class="costs-table">' +
-              choferes.map(function (c) {
-                var esHabitual = c === s.choferDefault;
-                return "<tr><td>" +
-                  '<label class="checkline"><input type="radio" name="chofer-habitual" value="' + escapeHtml(c) + '"' + (esHabitual ? " checked" : "") + '> ' + escapeHtml(c) +
-                  (esHabitual ? ' <span class="badge urbano">Habitual</span>' : "") + "</label>" +
-                  '</td><td class="amt"><button type="button" class="del-btn" data-action="quitar-chofer" data-chofer="' + escapeHtml(c) + '">quitar</button></td></tr>';
-              }).join("") +
-            "</table></div>") +
+          : '<form id="form-choferes-passwords">' +
+              '<div class="table-wrap"><table class="costs-table">' +
+                choferes.map(function (c, i) {
+                  var esHabitual = c === s.choferDefault;
+                  return "<tr><td>" +
+                    '<label class="checkline"><input type="radio" name="chofer-habitual" value="' + escapeHtml(c) + '"' + (esHabitual ? " checked" : "") + '> ' + escapeHtml(c) +
+                    (esHabitual ? ' <span class="badge urbano">Habitual</span>' : "") + "</label>" +
+                    '</td><td><input type="text" name="pw-' + i + '" value="' + escapeHtml(pwMap[c] || "") + '" placeholder="contraseña"></td>' +
+                    '<td class="amt"><button type="button" class="del-btn" data-action="quitar-chofer" data-chofer="' + escapeHtml(c) + '">quitar</button></td></tr>';
+                }).join("") +
+              "</table></div>" +
+              '<div class="actions-row"><button type="submit" class="btn" ' + (readOnly ? "disabled" : "") + '>Guardar cambios</button></div>' +
+            "</form>") +
         '<form id="form-agregar-chofer" style="display:flex;gap:10px;margin-top:14px;flex-wrap:wrap;align-items:flex-end;">' +
-          '<div class="field" style="flex:1;min-width:180px;"><label>Nuevo chofer</label><input type="text" name="nombreChofer" placeholder="Nombre completo"></div>' +
+          '<div class="field" style="flex:1;min-width:150px;"><label>Nuevo chofer</label><input type="text" name="nombreChofer" placeholder="Nombre completo"></div>' +
+          '<div class="field" style="flex:1;min-width:150px;"><label>Contraseña</label><input type="text" name="passwordChofer" placeholder="Contraseña"></div>' +
           '<button type="submit" class="btn secondary" ' + (readOnly ? "disabled" : "") + '>Agregar</button>' +
         "</form>" +
       "</div>"
@@ -2149,13 +2152,27 @@
   }
 
   function renderAccesoCard(s) {
+    var admins = s.usuariosAdmin || [];
     return (
       '<div class="card">' +
         "<h2>Acceso de administrador</h2>" +
-        '<p class="hint">El PIN separa la vista de administrador (resumen, cotizador y configuración) de la de chofer (solo tomar viaje y sus propios despachos). <strong>Esto es solo un filtro de comodidad, no seguridad real</strong>: la app vive en una página pública y cualquiera que sepa revisar el código fuente puede ver este PIN. No la uses para datos que no quieras que nadie más vea.</p>' +
-        '<form id="form-acceso">' +
-          '<div class="field"><label>PIN de administrador</label><input type="text" name="adminPin" inputmode="numeric" value="' + escapeHtml(s.adminPin || "") + '" required></div>' +
-          '<div class="actions-row"><button type="submit" class="btn" ' + (readOnly ? "disabled" : "") + '>Guardar PIN</button></div>' +
+        '<p class="hint">Cada administrador (Tomás, Rafael) entra con su propio nombre y contraseña, en vez de un PIN compartido. <strong>Esto es solo un filtro de uso diario, no seguridad real</strong>: la app vive en una página pública y cualquiera que sepa revisar el código fuente puede ver estas contraseñas. No las uses para datos que de verdad no quieran que nadie más vea.</p>' +
+        (admins.length === 0
+          ? '<div class="empty-state">Todavía no hay administradores cargados.</div>'
+          : '<form id="form-admins-passwords">' +
+              '<div class="table-wrap"><table class="costs-table">' +
+                admins.map(function (a, i) {
+                  return "<tr><td>" + escapeHtml(a.nombre) + "</td>" +
+                    '<td><input type="text" name="pw-' + i + '" value="' + escapeHtml(a.password || "") + '" placeholder="contraseña"></td>' +
+                    '<td class="amt">' + (admins.length > 1 ? '<button type="button" class="del-btn" data-action="quitar-admin" data-nombre="' + escapeHtml(a.nombre) + '">quitar</button>' : "") + "</td></tr>";
+                }).join("") +
+              "</table></div>" +
+              '<div class="actions-row"><button type="submit" class="btn" ' + (readOnly ? "disabled" : "") + '>Guardar contraseñas</button></div>' +
+            "</form>") +
+        '<form id="form-agregar-admin" style="display:flex;gap:10px;margin-top:14px;flex-wrap:wrap;align-items:flex-end;">' +
+          '<div class="field" style="flex:1;min-width:150px;"><label>Nuevo administrador</label><input type="text" name="nombreAdmin" placeholder="Nombre"></div>' +
+          '<div class="field" style="flex:1;min-width:150px;"><label>Contraseña</label><input type="text" name="passwordAdmin" placeholder="Contraseña"></div>' +
+          '<button type="submit" class="btn secondary" ' + (readOnly ? "disabled" : "") + '>Agregar</button>' +
         "</form>" +
       "</div>"
     );
@@ -2280,7 +2297,7 @@
         "</div>" +
         '<div class="hero-actions">' +
           (readOnly ? '<span class="readonly-pill">Solo lectura</span>' : "") +
-          '<span class="user-badge">' + escapeHtml(esAdmin ? "Admin" : ui.sesion.chofer) + "</span>" +
+          '<span class="user-badge">' + escapeHtml(esAdmin ? (ui.sesion.nombre || "Admin") : ui.sesion.chofer) + "</span>" +
           (esAdmin ? '<button type="button" class="icon-btn-header" data-action="abrir-config" aria-label="Configuración" title="Configuración">' + ICONS.config + "</button>" : "") +
           '<button type="button" class="icon-btn-header" data-action="cerrar-sesion" aria-label="Cambiar de usuario" title="Cambiar de usuario">' + ICONS.salir + "</button>" +
         "</div>" +
@@ -2327,6 +2344,10 @@
   }
 
   /* ---------- event wiring (delegation, attached once) ---------- */
+  function normalizarUsuario(s) {
+    return (s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
+  }
+
   function readForm(form) {
     var data = {};
     Array.prototype.forEach.call(form.elements, function (el) {
@@ -2411,18 +2432,22 @@
         if (act === "quitar-chofer") {
           var nombreQuitar = action.getAttribute("data-chofer");
           state.settings.choferes = (state.settings.choferes || []).filter(function (c) { return c !== nombreQuitar; });
+          if (state.settings.choferesPassword) delete state.settings.choferesPassword[nombreQuitar];
           if (state.settings.choferDefault === nombreQuitar) {
             state.settings.choferDefault = state.settings.choferes[0] || "";
           }
           render();
           guardarSettingsRemoto("Chofer eliminado de la lista");
         }
-        if (act === "login-chofer") {
-          var nombreLogin = action.getAttribute("data-chofer");
-          ui.sesion = { rol: "chofer", chofer: nombreLogin };
-          guardarSesion(ui.sesion);
-          ui.activeTab = "viaje";
+        if (act === "quitar-admin") {
+          var nombreAdminQuitar = action.getAttribute("data-nombre");
+          if ((state.settings.usuariosAdmin || []).length <= 1) {
+            showToast("Tiene que quedar al menos un administrador.");
+            return;
+          }
+          state.settings.usuariosAdmin = (state.settings.usuariosAdmin || []).filter(function (a) { return a.nombre !== nombreAdminQuitar; });
           render();
+          guardarSettingsRemoto("Administrador eliminado");
         }
         if (act === "cerrar-sesion") {
           ui.sesion = null;
@@ -2587,16 +2612,43 @@
       e.preventDefault();
       var form = e.target;
 
-      if (form.id === "form-login-admin") {
+      if (form.id === "form-login") {
         var dLogin = readForm(form);
-        if ((dLogin.pin || "") === (state.settings.adminPin || "")) {
-          ui.sesion = { rol: "admin" };
+        var usuarioTxt = (dLogin.usuario || "").trim();
+        var passwordTxt = dLogin.password || "";
+        if (!usuarioTxt || !passwordTxt) {
+          ui.loginError = "Escribe tu usuario y tu contraseña.";
+          render();
+          return;
+        }
+        var usuarioNorm = normalizarUsuario(usuarioTxt);
+        var admins = state.settings.usuariosAdmin || [];
+        var adminMatch = admins.find(function (a) {
+          return normalizarUsuario(a.nombre) === usuarioNorm && a.password === passwordTxt;
+        });
+        if (adminMatch) {
+          ui.loginError = null;
+          ui.sesion = { rol: "admin", nombre: adminMatch.nombre };
           guardarSesion(ui.sesion);
           ui.activeTab = "resumen";
           render();
-        } else {
-          showToast("PIN incorrecto");
+          return;
         }
+        var choferes = state.settings.choferes || [];
+        var choferesPw = state.settings.choferesPassword || {};
+        var choferMatch = choferes.find(function (c) {
+          return normalizarUsuario(c) === usuarioNorm && (choferesPw[c] || "") === passwordTxt;
+        });
+        if (choferMatch) {
+          ui.loginError = null;
+          ui.sesion = { rol: "chofer", chofer: choferMatch };
+          guardarSesion(ui.sesion);
+          ui.activeTab = "viaje";
+          render();
+          return;
+        }
+        ui.loginError = "Usuario o contraseña incorrectos.";
+        render();
         return;
       }
 
@@ -2712,24 +2764,58 @@
         var dch = readForm(form);
         var nombreNuevo = (dch.nombreChofer || "").trim();
         if (!nombreNuevo) { showToast("Escribe el nombre del chofer."); return; }
+        var passwordNuevo = (dch.passwordChofer || "").trim();
+        if (!passwordNuevo) { showToast("Escribe una contraseña para el chofer."); return; }
         if (!state.settings.choferes) state.settings.choferes = [];
         var yaExiste = state.settings.choferes.some(function (c) { return c.toLowerCase() === nombreNuevo.toLowerCase(); });
         if (yaExiste) { showToast("Ese chofer ya está en la lista."); return; }
         state.settings.choferes.push(nombreNuevo);
+        if (!state.settings.choferesPassword) state.settings.choferesPassword = {};
+        state.settings.choferesPassword[nombreNuevo] = passwordNuevo;
         if (!state.settings.choferDefault) state.settings.choferDefault = nombreNuevo;
         render();
         guardarSettingsRemoto("Chofer agregado");
         showToast("Chofer agregado");
       }
 
-      if (form.id === "form-acceso") {
-        var dAcc = readForm(form);
-        var pinNuevo = (dAcc.adminPin || "").trim();
-        if (!pinNuevo) { showToast("Escribe un PIN."); return; }
-        state.settings.adminPin = pinNuevo;
+      if (form.id === "form-choferes-passwords") {
+        var dchp = readForm(form);
+        var choferesLista = state.settings.choferes || [];
+        if (!state.settings.choferesPassword) state.settings.choferesPassword = {};
+        choferesLista.forEach(function (c, i) {
+          var val = dchp["pw-" + i];
+          if (val !== undefined) state.settings.choferesPassword[c] = val;
+        });
         render();
-        guardarSettingsRemoto("PIN de administrador actualizado");
-        showToast("PIN actualizado");
+        guardarSettingsRemoto("Contraseñas de choferes actualizadas");
+        showToast("Contraseñas guardadas");
+      }
+
+      if (form.id === "form-admins-passwords") {
+        var dap = readForm(form);
+        var adminsLista = state.settings.usuariosAdmin || [];
+        adminsLista.forEach(function (a, i) {
+          var val = dap["pw-" + i];
+          if (val !== undefined) a.password = val;
+        });
+        render();
+        guardarSettingsRemoto("Contraseñas de administradores actualizadas");
+        showToast("Contraseñas guardadas");
+      }
+
+      if (form.id === "form-agregar-admin") {
+        var dadm = readForm(form);
+        var nombreAdminNuevo = (dadm.nombreAdmin || "").trim();
+        if (!nombreAdminNuevo) { showToast("Escribe el nombre del administrador."); return; }
+        var passwordAdminNuevo = (dadm.passwordAdmin || "").trim();
+        if (!passwordAdminNuevo) { showToast("Escribe una contraseña para el administrador."); return; }
+        if (!state.settings.usuariosAdmin) state.settings.usuariosAdmin = [];
+        var yaExisteAdmin = state.settings.usuariosAdmin.some(function (a) { return a.nombre.toLowerCase() === nombreAdminNuevo.toLowerCase(); });
+        if (yaExisteAdmin) { showToast("Ya hay un administrador con ese nombre."); return; }
+        state.settings.usuariosAdmin.push({ nombre: nombreAdminNuevo, password: passwordAdminNuevo });
+        render();
+        guardarSettingsRemoto("Administrador agregado");
+        showToast("Administrador agregado");
       }
 
       if (form.id === "form-cotizacion-datos") {
@@ -2757,6 +2843,10 @@
       huboCargaInicial = true;
       ui.sesion = cargarSesion();
       if (ui.sesion && ui.sesion.rol === "chofer" && (state.settings.choferes || []).indexOf(ui.sesion.chofer) === -1) {
+        ui.sesion = null;
+        guardarSesion(null);
+      }
+      if (ui.sesion && ui.sesion.rol === "admin" && (!ui.sesion.nombre || !(state.settings.usuariosAdmin || []).some(function (a) { return a.nombre === ui.sesion.nombre; }))) {
         ui.sesion = null;
         guardarSesion(null);
       }
