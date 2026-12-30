@@ -190,6 +190,7 @@
   input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
   .checkline { display: flex; align-items: center; gap: 8px; font-size: 14px; padding: 8px 0; }
   .checkline input { width: 18px; height: 18px; }
+  .viejo-toggle { background: rgba(52,214,113,0.08); border: 1px solid rgba(52,214,113,0.35); border-radius: 10px; padding: 10px 14px; margin-bottom: 14px; font-weight: 600; }
 
   .btn {
     font-family: var(--font-display); text-transform: uppercase; letter-spacing: .04em; font-size: 13px;
@@ -1942,9 +1943,10 @@
     return (
       '<div class="card">' +
         "<h2>Tomar el viaje</h2>" +
-        '<p class="hint">' + (esChofer ? "Hola, " + escapeHtml(ui.sesion.chofer) + ". C" : "C") + 'omplétalo apenas termines el servicio: la comisión y el combustible se calculan solos. Patente, cliente y valor quedan anotados en el informe junto con las 3 fotos obligatorias — el respaldo del estado del vehículo al recogerlo y al entregarlo. Al guardar, el informe se genera automáticamente.</p>' +
+        '<p class="hint">' + (esChofer ? "Hola, " + escapeHtml(ui.sesion.chofer) + ". C" : "C") + 'omplétalo apenas termines el servicio: la comisión y el combustible se calculan solos. Patente, cliente y valor quedan anotados en el informe junto con las 3 fotos obligatorias — el respaldo del estado del vehículo al recogerlo y al entregarlo. Al guardar, el informe se genera automáticamente. ¿Estás cargando un viaje de hace tiempo? Marca "Viaje antiguo" más abajo, pon la fecha real en que ocurrió y las fotos dejan de ser obligatorias — así el historial queda ordenado por esa fecha, igual que si lo hubieras cargado el mismo día.</p>' +
         (readOnly ? '<div class="banner">Vista de solo lectura: no puedes agregar servicios desde aquí.</div>' : "") +
         '<form id="form-servicio">' +
+          '<label class="checkline viejo-toggle"><input type="checkbox" name="viejo" id="chk-viaje-antiguo"> Viaje antiguo (ya terminado hace tiempo, sin fotos disponibles)</label>' +
           '<div class="grid-form">' +
             '<div class="field"><label>Fecha</label><input type="date" name="fecha" value="' + todayStr() + '" required></div>' +
             '<div class="field"><label>Patente</label><input type="text" name="patente" placeholder="Ej: AB123C" style="text-transform:uppercase;" required></div>' +
@@ -1956,7 +1958,7 @@
             '<div class="field"><label>Valor cobrado</label><input type="number" name="precio" min="0" step="1" required></div>' +
             '<div class="field"><label>Forma de pago</label><select name="pago"><option>Efectivo</option><option>Transferencia</option><option>Tarjeta</option></select></div>' +
             '<div class="field span-2"><label>Notas (opcional)</label><input type="text" name="notas" placeholder="Ej: vehículo con llave, cliente frecuente..."></div>' +
-            '<div class="field span-2 foto-field"><label>Fotos del servicio (obligatorias)</label>' +
+            '<div class="field span-2 foto-field"><label>Fotos del servicio (obligatorias, salvo que marques "Viaje antiguo" arriba)</label>' +
               '<div class="foto-row">' + FOTO_KEYS.map(fotoSlotHtml).join("") + "</div>" +
             "</div>" +
           "</div>" +
@@ -2733,8 +2735,8 @@
         if (!d.patente || !d.patente.trim()) { showToast("Falta la patente del vehículo."); return; }
         if (!d.cliente || !d.cliente.trim()) { showToast("Falta el nombre del cliente."); return; }
         var faltan = FOTO_KEYS.filter(function (fk) { return !ui.fotoPendiente[fk.key]; });
-        if (faltan.length) {
-          showToast("Faltan fotos: " + faltan.map(function (fk) { return fk.shortLabel; }).join(", ") + ".");
+        if (faltan.length && !d.viejo) {
+          showToast("Faltan fotos: " + faltan.map(function (fk) { return fk.shortLabel; }).join(", ") + ". O marca \"Viaje antiguo\" si no las tienes.");
           return;
         }
         var nuevoId = uid();
