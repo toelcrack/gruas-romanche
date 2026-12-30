@@ -1932,6 +1932,24 @@
   }
 
   /* ---------- página 3: Tomar viaje (captura del servicio + fotos + informe automático) ---------- */
+  function patentesConocidas() {
+    var vistas = {};
+    var lista = [];
+    state.servicios.forEach(function (s) {
+      var pat = (s.patente || "").trim().toUpperCase();
+      if (pat && !vistas[pat]) { vistas[pat] = true; lista.push(pat); }
+    });
+    return lista;
+  }
+
+  function ultimoServicioDePatente(patente) {
+    var pat = (patente || "").trim().toUpperCase();
+    if (!pat) return null;
+    var previos = state.servicios.filter(function (s) { return (s.patente || "").trim().toUpperCase() === pat; })
+      .slice().sort(function (a, b) { return (b.fecha + b.creado).localeCompare(a.fecha + a.creado); });
+    return previos.length ? previos[0] : null;
+  }
+
   function renderViaje() {
     var esChofer = ui.sesion && ui.sesion.rol === "chofer";
     var choferFieldHtml = esChofer
@@ -1949,7 +1967,10 @@
           '<label class="checkline viejo-toggle"><input type="checkbox" name="viejo" id="chk-viaje-antiguo"> Viaje antiguo (ya terminado hace tiempo, sin fotos disponibles)</label>' +
           '<div class="grid-form">' +
             '<div class="field"><label>Fecha</label><input type="date" name="fecha" value="' + todayStr() + '" required></div>' +
-            '<div class="field"><label>Patente</label><input type="text" name="patente" placeholder="Ej: AB123C" style="text-transform:uppercase;" required></div>' +
+            '<div class="field"><label>Patente</label><input type="text" name="patente" placeholder="Ej: AB123C" style="text-transform:uppercase;" list="patentes-conocidas" autocomplete="off" required>' +
+              '<datalist id="patentes-conocidas">' + patentesConocidas().map(function (p) { return '<option value="' + escapeHtml(p) + '">'; }).join("") + "</datalist>" +
+              '<span class="hint" style="display:block;margin-top:4px;">Si ya atendimos ese auto antes, el cliente se completa solo.</span>' +
+            "</div>" +
             '<div class="field"><label>Cliente</label><input type="text" name="cliente" placeholder="Nombre del cliente" required></div>' +
             choferFieldHtml +
             '<div class="field span-2"><label>Origen → Destino</label><input type="text" name="ruta" placeholder="Ej: Providencia → Maipú" required></div>' +
@@ -2614,6 +2635,16 @@
       if (e.target.id === "mes-select") {
         ui.mesFiltro = e.target.value;
         render();
+      }
+      if (e.target.name === "patente" && e.target.form && e.target.form.id === "form-servicio") {
+        var previo = ultimoServicioDePatente(e.target.value);
+        if (previo) {
+          var clienteInput = e.target.form.querySelector('[name="cliente"]');
+          if (clienteInput && !clienteInput.value.trim() && previo.cliente) {
+            clienteInput.value = previo.cliente;
+            showToast("Auto completado: " + previo.cliente + " (ya registrado con esta patente)");
+          }
+        }
       }
       if (e.target.name === "chofer-habitual") {
         state.settings.choferDefault = e.target.value;
