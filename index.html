@@ -2086,7 +2086,7 @@
         (rows.length === 0
           ? '<div class="empty-state">Todavía no hay despachos registrados.</div>'
           : '<div class="table-wrap"><table class="log"><thead><tr>' +
-              "<th>N°</th><th>Fecha</th><th>Patente</th><th>Cliente</th>" + (esAdmin ? "<th>Chofer</th>" : "") + "<th>Precio</th><th>Estado</th>" + (esAdmin ? "<th></th>" : "") +
+              "<th>N°</th><th>Fecha</th><th>Patente</th><th>Cliente</th>" + (esAdmin ? "<th>Chofer</th>" : "") + "<th>Precio</th><th>Estado</th><th></th>" + (esAdmin ? "<th></th>" : "") +
             "</tr></thead><tbody>" +
             rows.map(function (s) {
               var pagado = !!s.pagado;
@@ -2098,6 +2098,7 @@
                 (esAdmin ? '<td class="text" data-label="Chofer">' + escapeHtml(s.chofer || "—") + "</td>" : "") +
                 '<td data-label="Precio">' + fmt(s.precio) + "</td>" +
                 '<td data-label="Estado"><span class="badge ' + (pagado ? "pagado" : "pendiente") + '">' + (pagado ? "Pagado" : "Pendiente") + "</span></td>" +
+                '<td data-label=""><button type="button" class="del-btn" data-action="informe" data-id="' + s.id + '">informe</button></td>' +
                 (esAdmin ? '<td data-label=""><button type="button" class="del-btn" data-action="toggle-pagado" data-id="' + s.id + '">' + (pagado ? "marcar pendiente" : "marcar pagado") + "</button></td>" : "") +
               "</tr>";
             }).join("") +
