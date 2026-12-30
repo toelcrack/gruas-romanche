@@ -943,6 +943,7 @@
     cotizacionNombre: "",
     fotoPendiente: { abajo: null, arriba: null, entrega: null },
     gastoFotoPendiente: null,
+    gastoGeneralFotoPendiente: null,
     lightbox: null,
     informeImg: null,
     informeFotos: null,
@@ -1906,6 +1907,8 @@
       "</tbody></table></div>";
   }
 
+  var GASTOS_CATEGORIAS = ["Mantención", "Reparación", "Compra / repuesto", "Seguro", "Permiso de circulación", "Otro"];
+
   /* ---------- gastos de combustible (boletas reales, para cuadrar contra el modelo) ---------- */
   function gastoFotoSlotHtml() {
     var val = ui.gastoFotoPendiente;
@@ -1928,9 +1931,14 @@
     });
     var real = 0;
     (state.gastos || []).forEach(function (g) {
-      if (ymOf(g.fecha) === ym) real += g.monto || 0;
+      if ((g.tipo || "combustible") === "combustible" && ymOf(g.fecha) === ym) real += g.monto || 0;
     });
     return { estimado: estimado, real: real, diferencia: real - estimado };
+  }
+
+  function computeGastosGeneralesMes(ym) {
+    return (state.gastos || []).filter(function (g) { return g.tipo === "general" && ymOf(g.fecha) === ym; })
+      .slice().sort(function (a, b) { return (b.fecha + b.creado).localeCompare(a.fecha + a.creado); });
   }
 
   function renderGastosPage() {
@@ -1947,13 +1955,14 @@
           "</select>" +
         "</div>" +
       "</div>" +
-      renderGastosCombustibleCard(ym)
+      renderGastosCombustibleCard(ym) +
+      renderGastosGeneralesCard(ym)
     );
   }
 
   function renderGastosCombustibleCard(ym) {
     var rec = computeCombustibleReconciliacion(ym);
-    var gastosMes = (state.gastos || []).filter(function (g) { return ymOf(g.fecha) === ym; })
+    var gastosMes = (state.gastos || []).filter(function (g) { return (g.tipo || "combustible") === "combustible" && ymOf(g.fecha) === ym; })
       .slice().sort(function (a, b) { return (b.fecha + b.creado).localeCompare(a.fecha + a.creado); });
     var diffCls = rec.diferencia > 0 ? "bad" : "good";
     return (
@@ -1996,6 +2005,75 @@
           : '<div class="row-actions"><button class="del-btn" data-action="del-gasto-ask" data-id="' + g.id + '">eliminar</button></div>';
         return "<tr>" +
           '<td data-label="Fecha">' + g.fecha + "</td>" +
+          '<td data-label="Monto">' + fmt(g.monto) + "</td>" +
+          '<td class="text" data-label="Nota">' + escapeHtml(g.nota || "—") + "</td>" +
+          '<td data-label="Foto">' + fotoCell + "</td>" +
+          '<td data-label="Acciones">' + delCell + "</td>" +
+          "</tr>";
+      }).join("") +
+      "</tbody></table></div>";
+  }
+
+  /* ---------- gastos generales (mantenciones, compras, etc. - solo registro informativo, no descuenta de la utilidad) ---------- */
+  function gastoGeneralFotoSlotHtml() {
+    var val = ui.gastoGeneralFotoPendiente;
+    var preview = val
+      ? '<img src="' + val + '" alt="" data-action="ver-foto-pendiente-gasto-general">'
+      : "Sin foto (opcional)";
+    return (
+      '<div class="foto-slot">' +
+        "<label class=\"foto-label\">Foto de la boleta/factura (opcional)</label>" +
+        '<div class="foto-preview" id="gasto-general-foto-preview">' + preview + "</div>" +
+        '<input type="file" accept="image/*" capture="environment" id="gasto-general-foto-input">' +
+      "</div>"
+    );
+  }
+
+  function renderGastosGeneralesCard(ym) {
+    var rows = computeGastosGeneralesMes(ym);
+    var totalMes = rows.reduce(function (sum, g) { return sum + (g.monto || 0); }, 0);
+    return (
+      '<div class="card">' +
+        "<h2>Otros gastos (mantenciones, compras, etc.)</h2>" +
+        '<p class="hint">Para ir anotando compras para la grúa, mantenciones, reparaciones, seguros u otros gastos del mes. Esto es solo un registro informativo: todavía no se descuenta automáticamente de la utilidad neta.</p>' +
+        '<div class="kpi-grid" style="margin-bottom:14px;">' +
+          '<div class="kpi-card"><div class="kpi-label">Total gastado en ' + monthLabel(ym) + '</div><div class="kpi-value">' + fmt(totalMes) + "</div></div>" +
+        "</div>" +
+        (readOnly ? '<div class="banner">Vista de solo lectura: no puedes agregar gastos desde aquí.</div>' : "") +
+        '<form id="form-gasto-general">' +
+          '<div class="grid-form">' +
+            '<div class="field"><label>Categoría</label><select name="categoria" required>' +
+              GASTOS_CATEGORIAS.map(function (c) { return '<option value="' + escapeHtml(c) + '">' + escapeHtml(c) + "</option>"; }).join("") +
+            "</select></div>" +
+            '<div class="field"><label>Fecha</label><input type="date" name="fecha" value="' + todayStr() + '" required></div>' +
+            '<div class="field"><label>Monto pagado</label><input type="number" name="monto" min="0" step="1" required></div>' +
+            '<div class="field span-2"><label>Nota (opcional)</label><input type="text" name="nota" placeholder="Ej: cambio de aceite, neumáticos, repuesto del malacate"></div>' +
+            '<div class="field span-2 foto-field">' + gastoGeneralFotoSlotHtml() + "</div>" +
+          "</div>" +
+          '<div class="actions-row"><button type="submit" class="btn" ' + (readOnly ? "disabled" : "") + '>Guardar gasto</button></div>' +
+        "</form>" +
+        renderGastosGeneralesTable(rows) +
+      "</div>"
+    );
+  }
+
+  function renderGastosGeneralesTable(rows) {
+    if (rows.length === 0) {
+      return '<div class="empty-state" style="margin-top:14px;">No hay gastos cargados para este mes.</div>';
+    }
+    return '<div class="table-wrap" style="margin-top:14px;"><table class="log"><thead><tr>' +
+      "<th>Fecha</th><th>Categoría</th><th>Monto</th><th>Nota</th><th>Foto</th><th></th>" +
+      "</tr></thead><tbody>" +
+      rows.map(function (g) {
+        var fotoCell = g.foto
+          ? '<button type="button" class="foto-thumb-btn" data-action="ver-foto-gasto" data-id="' + g.id + '" title="Ver foto"><img src="' + g.foto + '" alt=""></button>'
+          : "—";
+        var delCell = ui.pendingDelete === ("gasto-" + g.id)
+          ? '<span class="del-confirm">¿Eliminar? <button class="yes" data-action="del-gasto-yes" data-id="' + g.id + '">Sí</button><button data-action="del-gasto-no">No</button></span>'
+          : '<div class="row-actions"><button class="del-btn" data-action="del-gasto-ask" data-id="' + g.id + '">eliminar</button></div>';
+        return "<tr>" +
+          '<td data-label="Fecha">' + g.fecha + "</td>" +
+          '<td data-label="Categoría">' + escapeHtml(g.categoria || "—") + "</td>" +
           '<td data-label="Monto">' + fmt(g.monto) + "</td>" +
           '<td class="text" data-label="Nota">' + escapeHtml(g.nota || "—") + "</td>" +
           '<td data-label="Foto">' + fotoCell + "</td>" +
@@ -2609,6 +2687,9 @@
         if (act === "ver-foto-pendiente-gasto") {
           if (ui.gastoFotoPendiente) { ui.lightbox = ui.gastoFotoPendiente; render(); }
         }
+        if (act === "ver-foto-pendiente-gasto-general") {
+          if (ui.gastoGeneralFotoPendiente) { ui.lightbox = ui.gastoGeneralFotoPendiente; render(); }
+        }
         if (act === "ver-foto-gasto") {
           var gFoto = (state.gastos || []).find(function (x) { return x.id === action.getAttribute("data-id"); });
           if (gFoto && gFoto.foto) { ui.lightbox = gFoto.foto; render(); }
@@ -2867,6 +2948,20 @@
           showToast("No se pudo procesar la foto.");
         });
       }
+      if (e.target.id === "gasto-general-foto-input" && e.target.files && e.target.files[0]) {
+        var gastoGenFile = e.target.files[0];
+        var gastoGenPreviewEl = document.getElementById("gasto-general-foto-preview");
+        if (gastoGenPreviewEl) gastoGenPreviewEl.textContent = "Procesando…";
+        compressImageFile(gastoGenFile, FOTO_MAX_DIM, FOTO_QUALITY).then(function (dataUrl) {
+          ui.gastoGeneralFotoPendiente = dataUrl;
+          var ggel = document.getElementById("gasto-general-foto-preview");
+          if (ggel) ggel.innerHTML = '<img src="' + dataUrl + '" alt="" data-action="ver-foto-pendiente-gasto-general">';
+        }).catch(function () {
+          var ggel2 = document.getElementById("gasto-general-foto-preview");
+          if (ggel2) ggel2.textContent = "No se pudo procesar la foto, intenta de nuevo.";
+          showToast("No se pudo procesar la foto.");
+        });
+      }
     });
 
     document.body.addEventListener("input", function (e) {
@@ -2994,6 +3089,29 @@
         render();
         guardarRemoto(function () { return window.__gruasDB.guardarGasto(nuevoGasto); }, "Boleta de combustible guardada");
         showToast("Boleta guardada");
+      }
+
+      if (form.id === "form-gasto-general") {
+        var dgg = readForm(form);
+        if (!dgg.monto || dgg.monto <= 0) { showToast("Falta el monto pagado."); return; }
+        if (!dgg.categoria) { showToast("Falta la categoría del gasto."); return; }
+        if (!state.gastos) state.gastos = [];
+        var nuevoGastoGeneral = {
+          id: uid(),
+          creado: new Date().toISOString(),
+          tipo: "general",
+          categoria: dgg.categoria,
+          fecha: dgg.fecha || todayStr(),
+          monto: dgg.monto,
+          nota: dgg.nota || "",
+          foto: ui.gastoGeneralFotoPendiente
+        };
+        state.gastos.push(nuevoGastoGeneral);
+        ui.mesFiltro = ymOf(dgg.fecha || todayStr());
+        ui.gastoGeneralFotoPendiente = null;
+        render();
+        guardarRemoto(function () { return window.__gruasDB.guardarGasto(nuevoGastoGeneral); }, "Gasto guardado");
+        showToast("Gasto guardado");
       }
 
       if (form.id === "form-costos") {
