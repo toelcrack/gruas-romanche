@@ -191,6 +191,9 @@
   .checkline { display: flex; align-items: center; gap: 8px; font-size: 14px; padding: 8px 0; }
   .checkline input { width: 18px; height: 18px; }
   .viejo-toggle { background: rgba(52,214,113,0.08); border: 1px solid rgba(52,214,113,0.35); border-radius: 10px; padding: 10px 14px; margin-bottom: 14px; font-weight: 600; }
+  .destinos-frecuentes { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+  .chip-destino { background: var(--accent-soft); border: 1px solid var(--accent); color: var(--accent); border-radius: 999px; padding: 6px 12px; font-size: 13px; font-weight: 600; cursor: pointer; }
+  .chip-destino:hover { background: var(--accent); color: var(--accent-ink); }
 
   .btn {
     font-family: var(--font-display); text-transform: uppercase; letter-spacing: .04em; font-size: 13px;
@@ -836,6 +839,13 @@
     { key: "entrega", label: "Al dejarlo en destino" }
   ];
   var ESTADO_LIMITE_BYTES = 15 * 1024 * 1024; // margen bajo el límite real de 16MB de la plataforma
+
+  // Talleres/destinos a los que se va seguido: aparecen como botones de acceso rápido
+  // en "Origen → Destino" para no tener que escribirlos cada vez.
+  var DESTINOS_FRECUENTES = [
+    "Nácar Automotriz (Padre Hurtado)",
+    "Roman Garage (Padre Hurtado)"
+  ];
 
   /* Clave gratuita de patenteschile.cl (https://patenteschile.cl/api-patentes/), conseguida
      por Tomás, para reconocer marca/modelo/año a partir de la patente aunque sea un auto
@@ -2011,7 +2021,11 @@
             '<div class="field"><label>Modelo (opcional)</label><input type="text" name="modelo" id="input-modelo-auto" placeholder="Se completa solo"></div>' +
             '<div class="field"><label>Año (opcional)</label><input type="number" name="anio" id="input-anio-auto" min="1950" max="2100" step="1" placeholder="Se completa solo"></div>' +
             choferFieldHtml +
-            '<div class="field span-2"><label>Origen → Destino</label><input type="text" name="ruta" placeholder="Ej: Providencia → Maipú" required></div>' +
+            '<div class="field span-2"><label>Origen → Destino</label><input type="text" name="ruta" placeholder="Ej: Providencia → Maipú" required>' +
+              '<div class="destinos-frecuentes">' + DESTINOS_FRECUENTES.map(function (d) {
+                return '<button type="button" class="chip-destino" data-action="destino-frecuente" data-destino="' + escapeHtml(d) + '">' + escapeHtml(d) + '</button>';
+              }).join("") + '</div>' +
+            "</div>" +
             '<div class="field"><label>Tipo</label><select name="tipo"><option value="urbano">Urbano</option><option value="interurbano">Interurbano</option></select></div>' +
             '<div class="field"><label>Km recorridos</label><input type="number" name="km" min="0" step="1" value="15" required></div>' +
             '<div class="field"><label>Valor cobrado</label><input type="number" name="precio" min="0" step="1" required></div>' +
@@ -2602,6 +2616,18 @@
         if (act === "cerrar-ios-tip") {
           cerrarIosTip();
           render();
+        }
+        if (act === "destino-frecuente") {
+          var formDestino = action.closest("form");
+          var rutaInput = formDestino ? formDestino.querySelector('[name="ruta"]') : null;
+          if (rutaInput) {
+            var destinoElegido = action.getAttribute("data-destino") || "";
+            var rutaActual = rutaInput.value || "";
+            var idxFlecha = rutaActual.indexOf("→");
+            var origenActual = (idxFlecha >= 0 ? rutaActual.slice(0, idxFlecha) : rutaActual).trim();
+            rutaInput.value = (origenActual ? origenActual + " → " : "→ ") + destinoElegido;
+            rutaInput.focus();
+          }
         }
         return;
       }
