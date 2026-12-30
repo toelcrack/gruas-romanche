@@ -20,30 +20,55 @@
 const path = require("path");
 const express = require("express");
 const { Pool } = require("pg");
+const webpush = require("web-push");
 
 const PORT = process.env.PORT || 3000;
 const connectionString = process.env.DATABASE_URL;
 
-// ---------- notificaciones push (ntfy.sh) ----------
-// Sin Firebase (decision explicita de Tomas), usamos ntfy.sh: un servicio
-// gratis de notificaciones push que no requiere cuenta ni backend propio.
-// Tomas y Rafael se suscriben, desde la app ntfy en su celular, a este mismo
-// "topic" (el topic funciona como una clave: cualquiera que lo conozca puede
-// mandar o leer notificaciones ahi, asi que no es informacion sensible, pero
-// tampoco conviene publicarlo en un lugar indexable por buscadores).
-// Se puede cambiar sin tocar el codigo agregando la variable de entorno
-// NTFY_TOPIC en Railway.
-const NTFY_TOPIC = process.env.NTFY_TOPIC || "gruas-romanche-despachos-k7m2qx9d";
+// ---------- notificaciones push (Web Push estandar, sin servicios externos) ----------
+// Mismo esquema que ya usa Tomas en otra app suya: un par de llaves VAPID
+// (identifican a este servidor ante los navegadores), un service worker en
+// el celular/PC (sw.js) que recibe el push aunque la app este cerrada, y una
+// tabla de suscripciones por dispositivo. No depende de Firebase ni de
+// ningun tercero (a diferencia de la primera version de esto, que uso
+// ntfy.sh): el propio servidor manda los push directo a Apple/Google/Mozilla
+// usando la libreria "web-push".
+let vapidKeys = null; // se carga/genera en initDb()
 
-async function notificar(titulo, mensaje) {
+async function cargarOGenerarVapidKeys() {
+  if (process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY) {
+    return { publicKey: process.env.VAPID_PUBLIC_KEY, privateKey: process.env.VAPID_PRIVATE_KEY };
+  }
+  const existente = await pool.query("SELECT value FROM app_config WHERE key = 'vapid'");
+  if (existente.rows.length) {
+    return JSON.parse(existente.rows[0].value);
+  }
+  const nuevas = webpush.generateVAPIDKeys();
+  await pool.query(
+    "INSERT INTO app_config (key, value) VALUES ('vapid', $1) ON CONFLICT (key) DO NOTHING",
+    [JSON.stringify(nuevas)]
+  );
+  console.log("Llaves VAPID generadas por primera vez (quedaron guardadas en la base de datos).");
+  return nuevas;
+}
+
+async function notificar(titulo, mensaje, url) {
+  if (!vapidKeys) return;
   try {
-    await fetch("https://ntfy.sh/" + NTFY_TOPIC, {
-      method: "POST",
-      headers: { "Title": titulo },
-      body: mensaje
-    });
+    const subs = await pool.query("SELECT id, data FROM push_suscripciones");
+    const payload = JSON.stringify({ title: titulo, body: mensaje, url: url || "/" });
+    await Promise.all(subs.rows.map(function (row) {
+      return webpush.sendNotification(row.data, payload).catch(function (err) {
+        // 404/410: el navegador ya no reconoce esa suscripcion (desinstalo la
+        // app, cambio de celular, etc.) - se borra para no seguir intentando.
+        if (err && (err.statusCode === 404 || err.statusCode === 410)) {
+          return pool.query("DELETE FROM push_suscripciones WHERE id = $1", [row.id]);
+        }
+        console.error("No se pudo enviar un push a una suscripcion:", err && err.message);
+      });
+    }));
   } catch (e) {
-    console.error("No se pudo enviar la notificacion push (ntfy):", e);
+    console.error("Error general enviando notificaciones push:", e);
   }
 }
 
@@ -121,12 +146,30 @@ async function initDb() {
       id TEXT PRIMARY KEY,
       data JSONB NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS app_config (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS push_suscripciones (
+      id TEXT PRIMARY KEY,
+      usuario TEXT,
+      rol TEXT,
+      data JSONB NOT NULL
+    );
   `);
   const existente = await pool.query("SELECT 1 FROM settings WHERE id = 1");
   if (existente.rows.length === 0) {
     await pool.query("INSERT INTO settings (id, data) VALUES (1, $1)", [SETTINGS_SEMILLA]);
     console.log("Config inicial sembrada (primera vez que corre el servidor).");
   }
+  vapidKeys = await cargarOGenerarVapidKeys();
+  // El "subject" es un contacto de referencia que algunos navegadores piden
+  // para el protocolo VAPID; usamos la URL de la app (no un email personal).
+  webpush.setVapidDetails(
+    "https://gruas-romanche-production.up.railway.app",
+    vapidKeys.publicKey,
+    vapidKeys.privateKey
+  );
 }
 
 const app = express();
@@ -251,6 +294,50 @@ app.delete("/api/gastos/:id", async (req, res) => {
     res.json({ ok: true });
   } catch (e) {
     console.error("Error en DELETE /api/gastos/:id:", e);
+    res.status(500).json({ error: "db_error", message: String((e && e.message) || e) });
+  }
+});
+
+// ---------- API de notificaciones push ----------
+
+// La llave publica VAPID no es secreta (se la pasa el navegador al pedir el
+// push), asi que se puede exponer sin problema.
+app.get("/api/push/public-key", (req, res) => {
+  res.json({ publicKey: vapidKeys ? vapidKeys.publicKey : null });
+});
+
+app.post("/api/push/subscribir", async (req, res) => {
+  try {
+    const sub = req.body && req.body.subscription;
+    if (!sub || !sub.endpoint) {
+      res.status(400).json({ error: "falta_subscription" });
+      return;
+    }
+    const usuario = (req.body && req.body.usuario) || null;
+    const rol = (req.body && req.body.rol) || null;
+    await pool.query(
+      "INSERT INTO push_suscripciones (id, usuario, rol, data) VALUES ($1, $2, $3, $4) " +
+      "ON CONFLICT (id) DO UPDATE SET usuario = $2, rol = $3, data = $4",
+      [sub.endpoint, usuario, rol, sub]
+    );
+    res.json({ ok: true });
+  } catch (e) {
+    console.error("Error en POST /api/push/subscribir:", e);
+    res.status(500).json({ error: "db_error", message: String((e && e.message) || e) });
+  }
+});
+
+app.post("/api/push/desuscribir", async (req, res) => {
+  try {
+    const endpoint = req.body && req.body.endpoint;
+    if (!endpoint) {
+      res.status(400).json({ error: "falta_endpoint" });
+      return;
+    }
+    await pool.query("DELETE FROM push_suscripciones WHERE id = $1", [endpoint]);
+    res.json({ ok: true });
+  } catch (e) {
+    console.error("Error en POST /api/push/desuscribir:", e);
     res.status(500).json({ error: "db_error", message: String((e && e.message) || e) });
   }
 });
