@@ -2074,6 +2074,7 @@
           '<div style="display:flex;gap:20px;flex-wrap:wrap;margin-top:6px;">' +
             '<label class="checkline"><input type="checkbox" name="noRueda"> Vehículo no rueda / siniestrado</label>' +
             '<label class="checkline"><input type="checkbox" name="nocturno"> Horario nocturno / fin de semana</label>' +
+            '<label class="checkline" style="background:rgba(52,214,113,0.08);border:1px solid rgba(52,214,113,0.35);border-radius:10px;padding:6px 12px;"><input type="checkbox" name="pagadoAlCrear"> Ya está pagado (si no, queda pendiente)</label>' +
           "</div>" +
           '<div class="actions-row">' +
             '<button type="submit" class="btn" ' + (readOnly ? "disabled" : "") + '>Guardar y generar informe</button>' +
@@ -2942,7 +2943,7 @@
           km: d.km,
           precio: d.precio,
           pago: d.pago,
-          pagado: false,
+          pagado: !!d.pagadoAlCrear,
           notas: d.notas,
           marca: (d.marca || "").trim(),
           modelo: (d.modelo || "").trim(),
