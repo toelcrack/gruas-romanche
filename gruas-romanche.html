@@ -2089,6 +2089,7 @@
 
   function renderViajes() {
     var esAdmin = ui.sesion && ui.sesion.rol === "admin";
+    var esTomasViajes = !!(ui.sesion && ui.sesion.rol === "admin" && normalizarUsuario(ui.sesion.nombre) === normalizarUsuario("Tomás"));
     var nombre = ui.sesion ? ui.sesion.chofer : "";
     var rows = (esAdmin ? state.servicios : state.servicios.filter(function (s) { return s.chofer === nombre; }))
       .slice().sort(function (a, b) { return (b.fecha + b.creado).localeCompare(a.fecha + a.creado); });
@@ -2115,7 +2116,7 @@
               var pagado = !!s.pagado;
               return "<tr>" +
                 '<td data-label="N°">' + (s.folio ? "#" + fmtNum(s.folio) : "—") + "</td>" +
-                '<td data-label="Fecha">' + s.fecha + "</td>" +
+                '<td data-label="Fecha">' + (esTomasViajes ? fechaCellHtml(s) : s.fecha) + "</td>" +
                 '<td data-label="Patente">' + escapeHtml(s.patente || "—") + "</td>" +
                 '<td class="text" data-label="Cliente">' + escapeHtml(s.cliente || "—") + "</td>" +
                 (esAdmin ? '<td class="text" data-label="Chofer">' + escapeHtml(s.chofer || "—") + "</td>" : "") +
