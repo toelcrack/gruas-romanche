@@ -831,25 +831,27 @@
 
   /* ---------- fotos del servicio ----------
      Cada servicio guarda 3 fotos (antes de subir, sobre la grúa, al entregar) como
-     imágenes comprimidas (JPEG, lado mayor acotado) embebidas directo en el estado.
-     Como todo el estado vive dentro del HTML publicado (límite ~16MB de la página),
-     hay que comprimir fuerte: a este tamaño, cada foto pesa ~25-60KB. */
-  var FOTO_MAX_DIM = 720;
-  var FOTO_QUALITY = 0.55;
+     imágenes comprimidas (JPEG, lado mayor acotado) guardadas en IndexedDB (no en un
+     solo archivo de 16MB como en la versión vieja de claude.ai), así que hay mucho más
+     espacio disponible: se puede guardar en una calidad bastante más nítida (a este
+     tamaño, cada foto pesa ~150-400KB aprox.) para que se puedan descargar en HD desde
+     el informe. */
+  var FOTO_MAX_DIM = 1600;
+  var FOTO_QUALITY = 0.85;
   var FOTO_KEYS = [
     { key: "abajo", label: "Auto abajo de la grúa (antes de subir)" },
     { key: "arriba", label: "Auto arriba de la grúa (asegurado)" },
     { key: "entrega", label: "Al dejarlo en destino" }
   ];
-  var ESTADO_LIMITE_BYTES = 15 * 1024 * 1024; // margen bajo el límite real de 16MB de la plataforma
+  var ESTADO_LIMITE_BYTES = 300 * 1024 * 1024; // límite blando orientativo: IndexedDB tiene mucho más espacio que esto, es solo para avisar con tiempo
 
   // Talleres a los que se va seguido: aparecen como botones de acceso rápido
   // tanto en el campo "Origen" como en "Destino" (sirven como punto de partida o de
   // llegada, según el viaje) para no tener que escribirlos cada vez.
   var DESTINOS_FRECUENTES = [
     "Nácar Automotriz (Padre Hurtado)",
-    "Roman Garage (Padre Hurtado)",
-    "Galpón Roman Garage"
+    "Taller Roman Garage (Padre Hurtado)",
+    "Galpón Roman Garage (Padre Hurtado)"
   ];
 
   // Partir una ruta combinada "Origen → Destino" (formato usado antes de separar las
@@ -942,6 +944,7 @@
     gastoFotoPendiente: null,
     lightbox: null,
     informeImg: null,
+    informeFotos: null,
     sesion: null,
     loginError: null,
     instalable: false,
@@ -1512,6 +1515,7 @@
       var canvas = await drawInformeCanvas(payload, fotoImgs);
       ui.informeImg = canvas.toDataURL("image/png");
       ui.informeNombre = "informe-" + slug(payload.cliente || payload.ruta) + "-" + (payload.fecha || "") + ".png";
+      ui.informeFotos = fotos;
       render();
     } catch (e) {
       showToast("No se pudo generar el informe. Intenta de nuevo.");
@@ -2514,6 +2518,16 @@
 
   function renderInformeOverlay() {
     if (!ui.informeImg) return "";
+    var nombreBase = (ui.informeNombre || "informe.png").replace(/\.png$/, "");
+    var fotosDisponibles = ui.informeFotos ? FOTO_KEYS.filter(function (fk) { return ui.informeFotos[fk.key]; }) : [];
+    var fotosHtml = fotosDisponibles.length
+      ? '<div style="margin-top:14px;">' +
+          '<p class="hint" style="margin:0 0 8px;">Fotos en alta resolución (tal como quedaron guardadas, sin reducir para el informe):</p>' +
+          '<div class="destinos-frecuentes">' + fotosDisponibles.map(function (fk) {
+            return '<a class="btn secondary" style="display:inline-flex;align-items:center;text-decoration:none;" href="' + ui.informeFotos[fk.key] + '" download="' + escapeHtml(nombreBase + "-" + fk.key) + '.jpg">' + ICONS.descargar + ' ' + escapeHtml(fk.shortLabel || fk.label) + '</a>';
+          }).join("") + "</div>" +
+        "</div>"
+      : "";
     return (
       '<div class="overlay" id="informe-overlay">' +
         '<div class="overlay-box">' +
@@ -2522,7 +2536,8 @@
             '<button type="button" class="btn secondary" data-action="cerrar-informe">' + ICONS.cerrar + ' Cerrar</button>' +
           "</div>" +
           '<img src="' + ui.informeImg + '" alt="Informe de servicio">' +
-          '<p class="hint" style="margin:10px 0 0;text-align:center;">Usa "Descargar" para guardarlo, o mantén presionada la imagen para guardarla o compartirla.</p>' +
+          fotosHtml +
+          '<p class="hint" style="margin:10px 0 0;text-align:center;">Usa "Descargar" para guardar el informe completo, o los botones de arriba para cada foto en alta resolución.</p>' +
         "</div>" +
       "</div>"
     );
@@ -2552,7 +2567,7 @@
         render();
         return;
       }
-      if (e.target.id === "informe-overlay") { ui.informeImg = null; render(); return; }
+      if (e.target.id === "informe-overlay") { ui.informeImg = null; ui.informeFotos = null; render(); return; }
       if (e.target.id === "lightbox-overlay") { ui.lightbox = null; render(); return; }
       var action = e.target.closest("[data-action]");
       if (action) {
@@ -2603,7 +2618,7 @@
         }
         if (act === "reset-precio-manual") { ui.simInput.precioManual = null; render(); }
         if (act === "cerrar-lightbox") { ui.lightbox = null; render(); }
-        if (act === "cerrar-informe") { ui.informeImg = null; render(); }
+        if (act === "cerrar-informe") { ui.informeImg = null; ui.informeFotos = null; render(); }
         if (act === "informe") { generarInformeServicio(action.getAttribute("data-id")); }
         if (act === "abrir-config") { ui.activeTab = "config"; render(); }
         if (act === "cerrar-config") { ui.activeTab = "resumen"; render(); }
