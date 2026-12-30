@@ -848,7 +848,8 @@
   // llegada, según el viaje) para no tener que escribirlos cada vez.
   var DESTINOS_FRECUENTES = [
     "Nácar Automotriz (Padre Hurtado)",
-    "Roman Garage (Padre Hurtado)"
+    "Roman Garage (Padre Hurtado)",
+    "Galpón Roman Garage"
   ];
 
   // Partir una ruta combinada "Origen → Destino" (formato usado antes de separar las
@@ -2117,14 +2118,16 @@
         (rows.length === 0
           ? '<div class="empty-state">Todavía no hay despachos registrados.</div>'
           : '<div class="table-wrap"><table class="log"><thead><tr>' +
-              "<th>N°</th><th>Fecha</th><th>Patente</th><th>Cliente</th>" + (esAdmin ? "<th>Chofer</th>" : "") + "<th>Precio</th><th>Estado</th><th></th>" + (esAdmin ? "<th></th>" : "") +
+              "<th>N°</th><th>Fecha</th><th>Patente</th><th>Vehículo</th><th>Cliente</th>" + (esAdmin ? "<th>Chofer</th>" : "") + "<th>Precio</th><th>Estado</th><th></th>" + (esAdmin ? "<th></th>" : "") +
             "</tr></thead><tbody>" +
             rows.map(function (s) {
               var pagado = !!s.pagado;
+              var vehiculoTexto = [s.marca, s.modelo, s.anio].filter(function (x) { return x; }).join(" ") || "—";
               return "<tr>" +
                 '<td data-label="N°">' + (s.folio ? "#" + fmtNum(s.folio) : "—") + "</td>" +
                 '<td data-label="Fecha">' + (esTomasViajes ? fechaCellHtml(s) : s.fecha) + "</td>" +
                 '<td data-label="Patente">' + escapeHtml(s.patente || "—") + "</td>" +
+                '<td class="text" data-label="Vehículo">' + escapeHtml(vehiculoTexto) + "</td>" +
                 '<td class="text" data-label="Cliente">' + escapeHtml(s.cliente || "—") + "</td>" +
                 (esAdmin ? '<td class="text" data-label="Chofer">' + escapeHtml(s.chofer || "—") + "</td>" : "") +
                 '<td data-label="Precio">' + fmt(s.precio) + "</td>" +
