@@ -2045,16 +2045,17 @@
             '<div class="field"><label>Modelo (opcional)</label><input type="text" name="modelo" id="input-modelo-auto" placeholder="Se completa solo"></div>' +
             '<div class="field"><label>Año (opcional)</label><input type="number" name="anio" id="input-anio-auto" min="1950" max="2100" step="1" placeholder="Se completa solo"></div>' +
             choferFieldHtml +
-            '<div class="field"><label>Origen</label><input type="text" name="origen" placeholder="Ej: Providencia" required>' +
+            '<div class="field"><label>Origen</label><input type="text" name="origen" placeholder="Ej: Providencia" list="comunas-ruta" required>' +
               '<div class="destinos-frecuentes">' + DESTINOS_FRECUENTES.map(function (d) {
                 return '<button type="button" class="chip-destino" data-action="origen-frecuente" data-origen="' + escapeHtml(d) + '">' + escapeHtml(d) + '</button>';
               }).join("") + '</div>' +
             "</div>" +
-            '<div class="field"><label>Destino</label><input type="text" name="destino" placeholder="Ej: Maipú" required>' +
+            '<div class="field"><label>Destino</label><input type="text" name="destino" placeholder="Ej: Maipú" list="comunas-ruta" required>' +
               '<div class="destinos-frecuentes">' + DESTINOS_FRECUENTES.map(function (d) {
                 return '<button type="button" class="chip-destino" data-action="destino-frecuente" data-destino="' + escapeHtml(d) + '">' + escapeHtml(d) + '</button>';
               }).join("") + '</div>' +
             "</div>" +
+            '<datalist id="comunas-ruta">' + COMUNAS.map(function (c) { return '<option value="' + escapeHtml(c.n) + '">'; }).join("") + "</datalist>" +
             '<div class="field"><label>Tipo</label><select name="tipo"><option value="urbano">Urbano</option><option value="interurbano">Interurbano</option></select></div>' +
             '<div class="field"><label>Km recorridos</label><input type="number" name="km" min="0" step="1" value="15" required></div>' +
             '<div class="field"><label>Valor cobrado</label><input type="number" name="precio" min="0" step="1" required></div>' +
