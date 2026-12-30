@@ -846,26 +846,23 @@
      filtración de datos personales. */
   var PATENTE_API_KEY = "pch_-9Jz1VOGYjxrprMaVUGYezybCWoO5Nrr";
 
-  function consultarModeloPorPatente(patente, modeloInput) {
-    if (!PATENTE_API_KEY || !modeloInput) return;
-    var original = modeloInput.placeholder;
-    modeloInput.placeholder = "Buscando modelo…";
+  function consultarModeloPorPatente(patente, form) {
+    if (!PATENTE_API_KEY || !form) return;
+    var marcaInput = form.querySelector('[name="marca"]');
+    var modeloInput = form.querySelector('[name="modelo"]');
+    var anioInput = form.querySelector('[name="anio"]');
     fetch("https://patenteschile.cl/api/v1/vehiculo/" + encodeURIComponent(patente), {
       headers: { "Authorization": "Bearer " + PATENTE_API_KEY }
     }).then(function (r) {
       return r.ok ? r.json() : null;
     }).then(function (data) {
-      modeloInput.placeholder = original;
-      if (data && data.encontrada && !modeloInput.value.trim()) {
-        var partes = [data.marca, data.modelo, data.anio_fabricacion].filter(function (x) { return x; });
-        if (partes.length) {
-          modeloInput.value = partes.join(" ");
-          showToast("Vehículo reconocido: " + modeloInput.value);
-        }
-      }
-    }).catch(function () {
-      modeloInput.placeholder = original;
-    });
+      if (!data || !data.encontrada) return;
+      if (marcaInput && !marcaInput.value.trim() && data.marca) marcaInput.value = data.marca;
+      if (modeloInput && !modeloInput.value.trim() && data.modelo) modeloInput.value = data.modelo;
+      if (anioInput && !anioInput.value && data.anio_fabricacion) anioInput.value = data.anio_fabricacion;
+      var partes = [data.marca, data.modelo, data.anio_fabricacion].filter(function (x) { return x; });
+      if (partes.length) showToast("Vehículo reconocido: " + partes.join(" "));
+    }).catch(function () { /* sin internet o servicio caído: se deja para completar a mano */ });
   }
 
   function compressImageFile(file, maxDim, quality) {
@@ -1476,7 +1473,7 @@
         fecha: s.fecha,
         cliente: (s.cliente || "").trim(),
         patente: (s.patente || "").trim(),
-        modelo: (s.modelo || "").trim(),
+        modelo: [s.marca, s.modelo, s.anio].filter(function (x) { return x; }).join(" "),
         chofer: s.chofer || "",
         ruta: s.ruta || "Servicio de grúa",
         tipo: s.tipo,
@@ -1557,17 +1554,20 @@
     var map = {};
     state.servicios.forEach(function (s) {
       var pat = (s.patente || "").trim().toUpperCase() || "SIN PATENTE";
-      if (!map[pat]) map[pat] = { patente: pat, cantidad: 0, total: 0, ultimaFecha: "", clientes: {}, modelo: "", _modeloFecha: "" };
+      if (!map[pat]) map[pat] = { patente: pat, cantidad: 0, total: 0, ultimaFecha: "", clientes: {}, marca: "", modelo: "", anio: "", _modeloFecha: "" };
       var a = map[pat];
       a.cantidad += 1;
       a.total += s.precio || 0;
       if (s.fecha > a.ultimaFecha) a.ultimaFecha = s.fecha;
       if (s.cliente) a.clientes[s.cliente] = true;
-      if (s.modelo && s.fecha >= a._modeloFecha) { a.modelo = s.modelo; a._modeloFecha = s.fecha; }
+      if ((s.marca || s.modelo || s.anio) && s.fecha >= a._modeloFecha) {
+        a.marca = s.marca || ""; a.modelo = s.modelo || ""; a.anio = s.anio || ""; a._modeloFecha = s.fecha;
+      }
     });
     return Object.keys(map).map(function (k) {
       var a = map[k];
       a.clientesTexto = Object.keys(a.clientes).join(", ") || "—";
+      a.modeloTexto = [a.marca, a.modelo, a.anio].filter(function (x) { return x; }).join(" ") || "—";
       return a;
     }).sort(function (x, y) { return y.ultimaFecha.localeCompare(x.ultimaFecha); });
   }
@@ -1582,7 +1582,7 @@
       autos.map(function (a) {
         return "<tr>" +
           '<td data-label="Patente">' + escapeHtml(a.patente) + "</td>" +
-          '<td class="text" data-label="Modelo">' + escapeHtml(a.modelo || "—") + "</td>" +
+          '<td class="text" data-label="Modelo">' + escapeHtml(a.modeloTexto || "—") + "</td>" +
           '<td data-label="Despachos">' + a.cantidad + "</td>" +
           '<td data-label="Último despacho">' + (a.ultimaFecha || "—") + "</td>" +
           '<td class="text" data-label="Cliente(s)">' + escapeHtml(a.clientesTexto) + "</td>" +
@@ -2007,7 +2007,9 @@
               '<span class="hint" style="display:block;margin-top:4px;">Si ya atendimos ese auto antes, el cliente se completa solo.</span>' +
             "</div>" +
             '<div class="field"><label>Cliente</label><input type="text" name="cliente" placeholder="Nombre del cliente" required></div>' +
-            '<div class="field"><label>Marca y modelo (opcional)</label><input type="text" name="modelo" id="input-modelo-auto" placeholder="Se completa solo al reconocer la patente"></div>' +
+            '<div class="field"><label>Marca (opcional)</label><input type="text" name="marca" id="input-marca-auto" placeholder="Se completa sola"></div>' +
+            '<div class="field"><label>Modelo (opcional)</label><input type="text" name="modelo" id="input-modelo-auto" placeholder="Se completa solo"></div>' +
+            '<div class="field"><label>Año (opcional)</label><input type="number" name="anio" id="input-anio-auto" min="1950" max="2100" step="1" placeholder="Se completa solo"></div>' +
             choferFieldHtml +
             '<div class="field span-2"><label>Origen → Destino</label><input type="text" name="ruta" placeholder="Ej: Providencia → Maipú" required></div>' +
             '<div class="field"><label>Tipo</label><select name="tipo"><option value="urbano">Urbano</option><option value="interurbano">Interurbano</option></select></div>' +
@@ -2674,20 +2676,24 @@
       }
       if (e.target.name === "patente" && e.target.form && e.target.form.id === "form-servicio") {
         var patVal = (e.target.value || "").trim().toUpperCase();
-        var modeloInput = e.target.form.querySelector('[name="modelo"]');
+        var form = e.target.form;
+        var marcaInput = form.querySelector('[name="marca"]');
+        var modeloInput = form.querySelector('[name="modelo"]');
+        var anioInput = form.querySelector('[name="anio"]');
         var previo = ultimoServicioDePatente(patVal);
         if (previo) {
-          var clienteInput = e.target.form.querySelector('[name="cliente"]');
+          var clienteInput = form.querySelector('[name="cliente"]');
           if (clienteInput && !clienteInput.value.trim() && previo.cliente) {
             clienteInput.value = previo.cliente;
             showToast("Auto completado: " + previo.cliente + " (ya registrado con esta patente)");
           }
-          if (modeloInput && !modeloInput.value.trim() && previo.modelo) {
-            modeloInput.value = previo.modelo;
-          }
+          if (marcaInput && !marcaInput.value.trim() && previo.marca) marcaInput.value = previo.marca;
+          if (modeloInput && !modeloInput.value.trim() && previo.modelo) modeloInput.value = previo.modelo;
+          if (anioInput && !anioInput.value && previo.anio) anioInput.value = previo.anio;
         }
-        if (patVal && modeloInput && !modeloInput.value.trim()) {
-          consultarModeloPorPatente(patVal, modeloInput);
+        var faltaDato = (marcaInput && !marcaInput.value.trim()) || (modeloInput && !modeloInput.value.trim());
+        if (patVal && faltaDato) {
+          consultarModeloPorPatente(patVal, form);
         }
       }
       if (e.target.name === "chofer-habitual") {
@@ -2831,7 +2837,9 @@
           pago: d.pago,
           pagado: false,
           notas: d.notas,
+          marca: (d.marca || "").trim(),
           modelo: (d.modelo || "").trim(),
+          anio: d.anio || null,
           noRueda: !!d.noRueda,
           nocturno: !!d.nocturno,
           fotos: { abajo: ui.fotoPendiente.abajo, arriba: ui.fotoPendiente.arriba, entrega: ui.fotoPendiente.entrega }
