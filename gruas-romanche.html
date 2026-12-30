@@ -1752,12 +1752,7 @@
         '<p class="hint">Cada vehículo distinto (por patente) que ha pasado por la grúa, con cuántas veces se le ha hecho despacho y cuánto se le ha facturado en total.</p>' +
         renderAutosHistorial(autos) +
       "</div>" +
-      '<div class="card">' +
-        "<h2>Historial de despachos</h2>" +
-        '<p class="hint">Todos los despachos registrados desde que empezaron, numerados desde el N° 1. Busca por patente, cliente, ruta, chofer o fecha.</p>' +
-        '<div class="filter-row"><input type="text" id="historial-search" placeholder="Buscar por patente, cliente, ruta, chofer o fecha…" value="' + escapeHtml(ui.historialQuery || "") + '" style="max-width:340px;"></div>' +
-        renderServiciosTable(rows, query ? "No hay servicios que calcen con esa búsqueda." : 'Todavía no hay servicios registrados. Ve a "Tomar viaje" para cargar el primero.') +
-      "</div>"
+      ""
     );
   }
 
