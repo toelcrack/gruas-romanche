@@ -842,11 +842,20 @@
   var ESTADO_LIMITE_BYTES = 15 * 1024 * 1024; // margen bajo el límite real de 16MB de la plataforma
 
   // Talleres/destinos a los que se va seguido: aparecen como botones de acceso rápido
-  // en "Origen → Destino" para no tener que escribirlos cada vez.
+  // en el campo "Destino" para no tener que escribirlos cada vez.
   var DESTINOS_FRECUENTES = [
     "Nácar Automotriz (Padre Hurtado)",
     "Roman Garage (Padre Hurtado)"
   ];
+
+  // Partir una ruta combinada "Origen → Destino" (formato usado antes de separar las
+  // casillas) en sus dos partes, para poder precargar los campos nuevos del formulario.
+  function partirRuta(ruta) {
+    var txt = (ruta || "").trim();
+    var idx = txt.indexOf("→");
+    if (idx < 0) return { origen: "", destino: txt };
+    return { origen: txt.slice(0, idx).trim(), destino: txt.slice(idx + 1).trim() };
+  }
 
   /* Clave gratuita de patenteschile.cl (https://patenteschile.cl/api-patentes/), conseguida
      por Tomás, para reconocer marca/modelo/año a partir de la patente aunque sea un auto
@@ -2022,7 +2031,8 @@
             '<div class="field"><label>Modelo (opcional)</label><input type="text" name="modelo" id="input-modelo-auto" placeholder="Se completa solo"></div>' +
             '<div class="field"><label>Año (opcional)</label><input type="number" name="anio" id="input-anio-auto" min="1950" max="2100" step="1" placeholder="Se completa solo"></div>' +
             choferFieldHtml +
-            '<div class="field span-2"><label>Origen → Destino</label><input type="text" name="ruta" placeholder="Ej: Providencia → Maipú" required>' +
+            '<div class="field"><label>Origen</label><input type="text" name="origen" placeholder="Ej: Providencia" required></div>' +
+            '<div class="field"><label>Destino</label><input type="text" name="destino" placeholder="Ej: Maipú" required>' +
               '<div class="destinos-frecuentes">' + DESTINOS_FRECUENTES.map(function (d) {
                 return '<button type="button" class="chip-destino" data-action="destino-frecuente" data-destino="' + escapeHtml(d) + '">' + escapeHtml(d) + '</button>';
               }).join("") + '</div>' +
@@ -2624,14 +2634,10 @@
         }
         if (act === "destino-frecuente") {
           var formDestino = action.closest("form");
-          var rutaInput = formDestino ? formDestino.querySelector('[name="ruta"]') : null;
-          if (rutaInput) {
-            var destinoElegido = action.getAttribute("data-destino") || "";
-            var rutaActual = rutaInput.value || "";
-            var idxFlecha = rutaActual.indexOf("→");
-            var origenActual = (idxFlecha >= 0 ? rutaActual.slice(0, idxFlecha) : rutaActual).trim();
-            rutaInput.value = (origenActual ? origenActual + " → " : "→ ") + destinoElegido;
-            rutaInput.focus();
+          var destinoInput = formDestino ? formDestino.querySelector('[name="destino"]') : null;
+          if (destinoInput) {
+            destinoInput.value = action.getAttribute("data-destino") || "";
+            destinoInput.focus();
           }
         }
         return;
@@ -2690,7 +2696,11 @@
           form.elements["noRueda"].checked = ui.simInput.noRueda;
           form.elements["nocturno"].checked = ui.simInput.nocturno;
           if (form.elements["cliente"] && ui.simInput.cliente) form.elements["cliente"].value = ui.simInput.cliente;
-          if (form.elements["ruta"] && ui.simInput.ruta) form.elements["ruta"].value = ui.simInput.ruta;
+          if (ui.simInput.ruta) {
+            var partes = partirRuta(ui.simInput.ruta);
+            if (form.elements["origen"]) form.elements["origen"].value = partes.origen;
+            if (form.elements["destino"]) form.elements["destino"].value = partes.destino;
+          }
           var notas = [];
           if (r.kmAcercamiento > 0) notas.push("Incluye " + fmtNum(r.kmAcercamiento) + " km de acercamiento sin el vehículo.");
           if (notas.length) form.elements["notas"].value = notas.join(" ");
@@ -2843,7 +2853,9 @@
 
       if (form.id === "form-servicio") {
         var d = readForm(form);
-        if (!d.ruta || !d.precio) { showToast("Completa la ruta y el valor."); return; }
+        var origenTrim = (d.origen || "").trim();
+        var destinoTrim = (d.destino || "").trim();
+        if (!origenTrim || !destinoTrim || !d.precio) { showToast("Completa el origen, el destino y el valor."); return; }
         if (!d.patente || !d.patente.trim()) { showToast("Falta la patente del vehículo."); return; }
         if (!d.cliente || !d.cliente.trim()) { showToast("Falta el nombre del cliente."); return; }
         var faltan = FOTO_KEYS.filter(function (fk) { return !ui.fotoPendiente[fk.key]; });
@@ -2861,7 +2873,9 @@
           chofer: choferFinal,
           cliente: d.cliente.trim(),
           patente: d.patente.trim().toUpperCase(),
-          ruta: d.ruta,
+          origen: origenTrim,
+          destino: destinoTrim,
+          ruta: origenTrim + " → " + destinoTrim,
           tipo: d.tipo,
           km: d.km,
           precio: d.precio,
