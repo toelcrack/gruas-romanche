@@ -408,26 +408,18 @@
 </head>
 <body>
 
-<script type="module">
-  /* ---------- Firebase: hosting independiente, sin claude.ai ----------
-     Reemplaza el mecanismo de "artifact.publish()" de Claude por una base de datos
-     real (Firestore) + autenticación anónima (para cumplir las reglas de seguridad,
-     que exigen estar autenticado, aunque sea de forma anónima e invisible para el
-     usuario). Es un bridge: deja funciones en window.* que el script principal
-     (no-module, más abajo) usa sin tener que convertirse él mismo en módulo.
+<script>
+  /* ---------- Servidor propio (Node + PostgreSQL en Railway) ----------
+     Antes esta pagina hablaba con Firebase o, si no estaba configurado,
+     guardaba todo en IndexedDB (local a ese celular o PC, por eso un despacho
+     cargado en el PC no se veia en el celular). Ahora habla con el servidor
+     propio de Grúas Romanche (el mismo que sirve esta página): el servidor es
+     el único que toca la base de datos (PostgreSQL), así que el celular, el PC
+     y la app instalable ven siempre los mismos datos.
 
-     IMPORTANTE: reemplaza estos valores por los de tu propio proyecto Firebase
-     (gratis). Instrucciones completas en GUIA-PUBLICAR.md. Estos valores (apiKey,
-     etc.) no son secretos: son identificadores públicos, la seguridad real la dan
-     las reglas de Firestore (solo usuarios autenticados, aunque sea anónimamente). */
-  var FIREBASE_CONFIG = {
-    apiKey: "FIREBASE_API_KEY_AQUI",
-    authDomain: "FIREBASE_AUTH_DOMAIN_AQUI",
-    projectId: "FIREBASE_PROJECT_ID_AQUI",
-    storageBucket: "FIREBASE_STORAGE_BUCKET_AQUI",
-    messagingSenderId: "FIREBASE_SENDER_ID_AQUI",
-    appId: "FIREBASE_APP_ID_AQUI"
-  };
+     No es "tiempo real": se vuelve a pedir el estado cada cierto tiempo y
+     cuando se abre o se vuelve a esta pestaña (no hace falta más para 3
+     personas cargando unos pocos despachos al día). */
 
   function emitState(data) {
     window.__gruasLatestData = data;
@@ -437,141 +429,60 @@
     if (typeof window.__onGruasError === "function") window.__onGruasError(msg);
   }
 
-  if (FIREBASE_CONFIG.apiKey === "FIREBASE_API_KEY_AQUI") {
-    /* Todavía no se configuró Firebase (decisión explícita: no usar Firebase por ahora).
-       Antes de este cambio, mientras no hubiera Firebase, los datos quedaban SOLO en la
-       memoria de la pestaña abierta: se perdían apenas se cerraba o recargaba la página,
-       sin ningún aviso claro (bug encontrado y corregido el 30 de diciembre de 2026).
-       Ahora, en su lugar, se guardan de verdad en este dispositivo con IndexedDB — no
-       se comparten en tiempo real entre celulares (para eso sí hace falta una base de
-       datos compartida como Firestore), pero sobreviven a cerrar la pestaña, recargar
-       la página o reiniciar el celular. */
-    var DB_NAME = "gruasRomancheLocal";
-    var DB_VERSION = 1;
-    var STORE_SETTINGS = "settings";
-    var STORE_SERVICIOS = "servicios";
-    var STORE_GASTOS = "gastos";
-    var SETTINGS_KEY = "principal";
+  var REFRESCO_MS = 20000; // cada cuánto se vuelve a pedir el estado al servidor
 
-    function abrirDBLocal() {
-      return new Promise(function (resolve, reject) {
-        if (!window.indexedDB) { reject(new Error("IndexedDB no disponible")); return; }
-        var req = indexedDB.open(DB_NAME, DB_VERSION);
-        req.onupgradeneeded = function (ev) {
-          var db = ev.target.result;
-          if (!db.objectStoreNames.contains(STORE_SETTINGS)) db.createObjectStore(STORE_SETTINGS);
-          if (!db.objectStoreNames.contains(STORE_SERVICIOS)) db.createObjectStore(STORE_SERVICIOS, { keyPath: "id" });
-          if (!db.objectStoreNames.contains(STORE_GASTOS)) db.createObjectStore(STORE_GASTOS, { keyPath: "id" });
-        };
-        req.onsuccess = function (ev) { resolve(ev.target.result); };
-        req.onerror = function () { reject(req.error); };
+  function pedirEstado() {
+    return fetch("/api/state", { cache: "no-store" })
+      .then(function (r) {
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        return r.json();
+      })
+      .then(function (data) {
+        emitState(data);
+      })
+      .catch(function (err) {
+        emitError("No se pudo conectar con el servidor. Revisa tu conexión a internet y recarga la página.");
+        console.error(err);
       });
-    }
-    function idbReq(request) {
-      return new Promise(function (resolve, reject) {
-        request.onsuccess = function () { resolve(request.result); };
-        request.onerror = function () { reject(request.error); };
-      });
-    }
-    function leerTodoLocal(db) {
-      return Promise.all([
-        idbReq(db.transaction(STORE_SETTINGS, "readonly").objectStore(STORE_SETTINGS).get(SETTINGS_KEY)),
-        idbReq(db.transaction(STORE_SERVICIOS, "readonly").objectStore(STORE_SERVICIOS).getAll()),
-        idbReq(db.transaction(STORE_GASTOS, "readonly").objectStore(STORE_GASTOS).getAll())
-      ]).then(function (res) {
-        return { settings: res[0] || {}, servicios: res[1] || [], gastos: res[2] || [] };
-      });
-    }
+  }
 
-    abrirDBLocal().then(function (db) {
-      window.__gruasDB = {
-        guardarSettings: function (settingsObj) {
-          return idbReq(db.transaction(STORE_SETTINGS, "readwrite").objectStore(STORE_SETTINGS).put(settingsObj, SETTINGS_KEY));
-        },
-        guardarServicio: function (s) {
-          return idbReq(db.transaction(STORE_SERVICIOS, "readwrite").objectStore(STORE_SERVICIOS).put(s));
-        },
-        eliminarServicio: function (id) {
-          return idbReq(db.transaction(STORE_SERVICIOS, "readwrite").objectStore(STORE_SERVICIOS).delete(id));
-        },
-        guardarGasto: function (g) {
-          return idbReq(db.transaction(STORE_GASTOS, "readwrite").objectStore(STORE_GASTOS).put(g));
-        },
-        eliminarGasto: function (id) {
-          return idbReq(db.transaction(STORE_GASTOS, "readwrite").objectStore(STORE_GASTOS).delete(id));
-        }
-      };
-      return leerTodoLocal(db);
-    }).then(function (datos) {
-      emitState(datos);
-    }).catch(function () {
-      emitError("No se pudo abrir el almacenamiento local de este celular (modo privado o navegador muy antiguo). Los cambios no se van a guardar.");
-    });
-  } else {
-    import("https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js").then(function (appMod) {
-      return Promise.all([
-        appMod,
-        import("https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js"),
-        import("https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js")
-      ]);
-    }).then(function (mods) {
-      var appMod = mods[0], authMod = mods[1], fsMod = mods[2];
-      var app = appMod.initializeApp(FIREBASE_CONFIG);
-      var auth = authMod.getAuth(app);
-      var db = fsMod.getFirestore(app);
-
-      var settingsRef = fsMod.doc(db, "empresas", "gruasRomanche");
-      var serviciosCol = fsMod.collection(db, "empresas", "gruasRomanche", "servicios");
-      var gastosCol = fsMod.collection(db, "empresas", "gruasRomanche", "gastos");
-
-      var liveSettings = null, liveServicios = null, liveGastos = null;
-      function tryEmit() {
-        if (liveSettings === null || liveServicios === null || liveGastos === null) return;
-        emitState({ settings: liveSettings, servicios: liveServicios, gastos: liveGastos });
-      }
-
-      authMod.signInAnonymously(auth).then(function () {
-        fsMod.onSnapshot(settingsRef, function (snap) {
-          if (snap.exists()) {
-            liveSettings = snap.data();
-          } else {
-            // primera vez: sembramos con el estado inicial embebido en la página
-            var semilla = (window.__gruasSemilla && window.__gruasSemilla.settings) || {};
-            liveSettings = semilla;
-            fsMod.setDoc(settingsRef, semilla).catch(function () {});
-          }
-          tryEmit();
-        }, function () { emitError("No se pudo leer la configuración."); });
-
-        fsMod.onSnapshot(serviciosCol, function (qs) {
-          var arr = [];
-          qs.forEach(function (d) { arr.push(d.data()); });
-          liveServicios = arr;
-          tryEmit();
-        }, function () { emitError("No se pudieron leer los despachos."); });
-
-        fsMod.onSnapshot(gastosCol, function (qs) {
-          var arr = [];
-          qs.forEach(function (d) { arr.push(d.data()); });
-          liveGastos = arr;
-          tryEmit();
-        }, function () { emitError("No se pudieron leer las boletas de combustible."); });
-
-        window.__gruasDB = {
-          guardarSettings: function (settingsObj) { return fsMod.setDoc(settingsRef, settingsObj); },
-          guardarServicio: function (s) { return fsMod.setDoc(fsMod.doc(serviciosCol, s.id), s); },
-          eliminarServicio: function (id) { return fsMod.deleteDoc(fsMod.doc(serviciosCol, id)); },
-          guardarGasto: function (g) { return fsMod.setDoc(fsMod.doc(gastosCol, g.id), g); },
-          eliminarGasto: function (id) { return fsMod.deleteDoc(fsMod.doc(gastosCol, id)); }
-        };
-      }).catch(function () {
-        emitError("No se pudo conectar con la base de datos (autenticación).");
-      });
-    }).catch(function () {
-      emitError("No se pudo cargar Firebase. Revisa tu conexión a internet.");
+  function guardarJSON(metodo, url, cuerpo) {
+    return fetch(url, {
+      method: metodo,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(cuerpo)
+    }).then(function (r) {
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      return r.json();
     });
   }
+
+  window.__gruasDB = {
+    guardarSettings: function (settingsObj) {
+      return guardarJSON("PUT", "/api/settings", settingsObj);
+    },
+    guardarServicio: function (s) {
+      return guardarJSON("PUT", "/api/servicios/" + encodeURIComponent(s.id), s);
+    },
+    eliminarServicio: function (id) {
+      return fetch("/api/servicios/" + encodeURIComponent(id), { method: "DELETE" });
+    },
+    guardarGasto: function (g) {
+      return guardarJSON("PUT", "/api/gastos/" + encodeURIComponent(g.id), g);
+    },
+    eliminarGasto: function (id) {
+      return fetch("/api/gastos/" + encodeURIComponent(id), { method: "DELETE" });
+    }
+  };
+
+  pedirEstado();
+  setInterval(pedirEstado, REFRESCO_MS);
+  document.addEventListener("visibilitychange", function () {
+    if (document.visibilityState === "visible") pedirEstado();
+  });
+  window.addEventListener("focus", pedirEstado);
 </script>
+
 <script id="state" type="application/json">{"settings":{"fechaInicio":"2026-08-31","inversionInicial":13000000,"socio1":"Tomás","socio2":"Rafael","choferDefault":"Juan Pablo Moreno","choferes":["Juan Pablo Moreno"],"adminPin":"1234","serviciosEsperadosMes":40,"comisionPct":25,"margenPct":15,"rendimiento":5,"precioLitro":1350,"reservaDesgasteKm":80,"recargoNoRueda":25000,"recargoNocturnoPct":20,"mercadoUrbanoMid":42500,"mercadoKmMid":1750,"factorRuta":1.3,"baseComuna":"","empresaNombre":"Grúas Romanche","contactoTelefono":"","cotizacionValidezHoras":24,"costos":{"seguro":25000,"permisoCirculacion":8750,"soap":3500,"mantencionMonto":235000,"mantencionFrecuenciaMeses":3.5,"administracion":50000}},"servicios":[],"gastos":[]}</script>
 <script id="app-script">
 (function () {
